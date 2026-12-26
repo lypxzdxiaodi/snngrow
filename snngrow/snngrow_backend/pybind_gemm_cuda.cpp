@@ -14,18 +14,27 @@
  * limitations under the License.
 */
 
-#include <pybind11/pybind11.h>
-#include <torch/extension.h>
-#include <torch/serialize/tensor.h>
+#include <torch/csrc/utils/pybind.h>
+#include <pybind11/stl.h>
 
 #include "torch_gemm/spike_gemm_cuda.h"
+#include "torch_gemm/packed_cuda.h"
+#include "torch_gemm/packed_conv_cuda.h"
+#include "torch_gemm/linear_dx.h"
 
 /**
  * @brief Pybind11 module for the CUDA backend.
  * 
  * @param m The module.
 */
-PYBIND11_MODULE(snngrow_backend, m) {
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("spike_gemm_cuda", &spike_gemm_cuda, "Bool Spike Matrix Multiplication GEMM CUDA");
-  
+  m.def("pack_cuda", &pack_cuda);
+  m.def("unpack_cuda", &unpack_cuda);
+  m.def("threshold_pack_cuda", &threshold_pack_cuda);
+  m.def("packed_linear_cuda", &packed_linear_cuda);
+  m.def("packed_linear_dw_cuda", &packed_linear_dw_cuda);
+  m.def("packed_linear_dx_cuda", &packed_linear_dx_cuda);
+  m.def("packed_conv2d_cuda", &packed_conv2d_cuda);
+  m.def("packed_conv2d_dw_cuda", &packed_conv2d_dw_cuda);
 }

@@ -1,0 +1,2 @@
+include requirements.txt
+recursive-include snngrow/snngrow_backend *.h *.hpp *.cuh *.cu *.cpp *.inl

@@ -4,6 +4,18 @@ import operator
 from functools import reduce
 
 import torch
+from ._backend import cuda_extension
+
+
+class _MoveEdge(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, edge, device):
+        ctx.source = edge.device
+        return torch.empty((), device=device, dtype=edge.dtype).expand(edge.shape)
+
+    @staticmethod
+    def backward(ctx, grad):
+        return grad.to(ctx.source), None
 
 
 def _shape_and_numel(shape):
@@ -17,11 +29,11 @@ class PackedSpikes:
     """Row-major logical bool tensor, flattened and packed LSB-first in uint8.
 
     Storage is ceil(numel / 8) bytes; Python metadata and temporary allocations
-    are not included. Padding bits are zero. This is NOT a Tensor subclass or
-    an autograd carrier. Construction and ``payload`` access copy storage.
+    are not included. Padding bits are zero. A packed_sigmoid result can also
+    carry a private gradient edge. Public payload import and export copy storage.
     Only exact-shape boolean algebra is supported; addition is not logical OR.
     """
-    __slots__ = ("_data", "_shape", "_numel")
+    __slots__ = ("_data", "_shape", "_numel", "_carrier")
 
     def __init__(self, payload, shape):
         if not isinstance(payload, torch.Tensor):
@@ -32,9 +44,18 @@ class PackedSpikes:
         if payload.ndim != 1 or payload.numel() != (numel + 7) // 8:
             raise ValueError("payload must be 1-D with ceil(numel / 8) bytes")
         self._shape, self._numel = shape, numel
+        self._carrier = None
         self._data = payload.detach().contiguous().clone()
         if numel % 8:
             self._data[-1] &= (1 << (numel % 8)) - 1
+
+    @classmethod
+    def _owned(cls, data, shape, carrier=None):
+        """Internal, canonical bytes only. The payload is immutable after creation."""
+        obj = cls.__new__(cls)
+        obj._shape, obj._numel = _shape_and_numel(shape)
+        obj._data, obj._carrier = data, carrier
+        return obj
 
     @classmethod
     def from_bool(cls, spikes):
@@ -42,13 +63,15 @@ class PackedSpikes:
             raise TypeError("spikes must be a torch.Tensor")
         if spikes.dtype != torch.bool or spikes.layout != torch.strided:
             raise TypeError("expected strided bool spikes; threshold explicitly")
+        if spikes.is_cuda and cuda_extension() is not None:
+            return cls._owned(cuda_extension().pack_cuda(spikes), tuple(spikes.shape))
         n = spikes.numel()
         padded = torch.zeros(((n + 7) // 8) * 8,
                              dtype=torch.uint8, device=spikes.device)
         padded[:n] = spikes.reshape(-1)
         shifts = torch.arange(8, dtype=torch.uint8, device=spikes.device)
         payload = (padded.reshape(-1, 8) << shifts).sum(-1).to(torch.uint8)
-        return cls(payload, tuple(spikes.shape))
+        return cls._owned(payload, tuple(spikes.shape))
 
     @property
     def shape(self):
@@ -72,13 +95,44 @@ class PackedSpikes:
         return self._data.clone()
 
     def unpack(self):
+        """Return bool values for inspection. No gradient exists on bool tensors."""
+        if self._data.is_cuda and cuda_extension() is not None:
+            return cuda_extension().unpack_cuda(self._data, self.numel).reshape(self.shape)
         shifts = torch.arange(8, dtype=torch.uint8, device=self.device)
         bits = ((self._data[:, None] >> shifts) & 1).bool().reshape(-1)
         return bits[:self.numel].reshape(self.shape)
 
     def to(self, device, non_blocking=False):
-        return PackedSpikes(self._data.to(device=device, non_blocking=non_blocking),
-                            self.shape)
+        data = self._data.to(device=device, non_blocking=non_blocking)
+        edge = self._carrier
+        if edge is not None and data.device != self.device:
+            edge = _MoveEdge.apply(edge, data.device)
+        return self._owned(data, self.shape, edge)
+
+    @property
+    def requires_grad(self):
+        return self._carrier is not None and self._carrier.requires_grad
+
+    def detach(self):
+        return self._owned(self._data, self.shape)
+
+    def flatten(self, start_dim=0, end_dim=-1):
+        """Collapse adjacent logical dimensions without touching the bits."""
+        ndim = max(1, len(self.shape))
+        start_dim, end_dim = operator.index(start_dim), operator.index(end_dim)
+        if not (-ndim <= start_dim < ndim and -ndim <= end_dim < ndim):
+            raise IndexError("flatten dimension out of range")
+        start, end = start_dim % ndim, end_dim % ndim
+        if start > end:
+            raise ValueError("start_dim must not follow end_dim")
+        size = reduce(operator.mul, self.shape[start:end + 1], 1)
+        shape = self.shape[:start] + (size,) + self.shape[end + 1:]
+        edge = self._carrier.reshape(shape) if self._carrier is not None else None
+        return self._owned(self._data, shape, edge)
+
+    def _check_logic(self):
+        if torch.is_grad_enabled() and self.requires_grad:
+            raise RuntimeError("boolean logic has no surrogate gradient. Call detach() explicitly.")
 
     def _binary(self, other, operation):
         if not isinstance(other, PackedSpikes):
@@ -87,7 +141,9 @@ class PackedSpikes:
             raise ValueError("packed boolean operations do not broadcast")
         if self.device != other.device:
             raise ValueError("packed operands must be on the same device")
-        return PackedSpikes(operation(self._data, other._data), self.shape)
+        self._check_logic()
+        other._check_logic()
+        return self._owned(operation(self._data, other._data), self.shape)
 
     def __and__(self, other):
         return self._binary(other, torch.bitwise_and)
@@ -99,6 +155,7 @@ class PackedSpikes:
         return self._binary(other, torch.bitwise_xor)
 
     def __invert__(self):
+        self._check_logic()
         return PackedSpikes(torch.bitwise_not(self._data), self.shape)
 
     def __repr__(self):

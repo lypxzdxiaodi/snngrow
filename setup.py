@@ -12,79 +12,45 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import glob
 import os
 import re
-import sys
-import platform
-import torch
-from setuptools import setup, find_packages
-from torch.utils.cpp_extension import BuildExtension, CUDAExtension, CppExtension, CUDA_HOME
-from torch.__config__ import parallel_info
+from pathlib import Path
 
-# version
-here = os.path.abspath(os.path.dirname(__file__))
-with open(os.path.join(here, 'snngrow', '__init__.py'), 'r') as f:
-  init_py = f.read()
-version = re.search('__version__ = "(.*)"', init_py).groups()[0]
+from setuptools import find_packages, setup
 
-# requirements
-with open("./requirements.txt", "r", encoding="utf-8") as fh:
-    install_requires = fh.read()
+root = Path(__file__).resolve().parent
+backend = Path("snngrow/snngrow_backend")
+version = re.search(r'__version__ = "(.*)"', (root / "snngrow/__init__.py").read_text()).group(1)
 
-# long_description
-with open("./README.md", "r", encoding="utf-8") as fh:
-    long_description = fh.read()
 
-# pybind_fn
-if (torch.cuda.is_available() and CUDA_HOME is not None) or (
-    os.getenv("FORCE_CUDA", "0") == "1"
-):
-    device = "cuda"
-    pybind_fn = f"snngrow/snngrow_backend/pybind_gemm_cuda.cu"
-else:
-    device = "cpu"
-    # pybind_fn = f"pybind_{device}.cpp"
-    pybind_fn = None
+def extension_options():
+    # Install PyTorch first and build with --no-build-isolation for CUDA.
+    if os.getenv("SNNGROW_CPU_ONLY") == "1":
+        return {}
+    force = os.getenv("FORCE_CUDA") == "1"
+    try:
+        import torch
+        from torch.utils.cpp_extension import CUDA_HOME, BuildExtension, CUDAExtension
+    except ModuleNotFoundError as exc:
+        if force or exc.name != "torch":
+            raise
+        return {}
+    if not force and (CUDA_HOME is None or not torch.cuda.is_available()):
+        return {}
+    sources = [backend / "pybind_gemm_cuda.cpp"]
+    sources += sorted(p for p in (backend / "torch_gemm").iterdir()
+                      if p.suffix in (".cpp", ".cu"))
+    includes = [root / backend / "cutlass_extension/include", root / backend / "spikegemm"]
+    return {
+        "ext_modules": [CUDAExtension(
+            "snngrow_backend", sources=[str(p) for p in sources], libraries=["cublas"],
+            include_dirs=[str(p) for p in includes],
+            extra_compile_args={"cxx": ["/O2"] if os.name == "nt" else ["-O3", "-g0"],
+                                "nvcc": ["-O3"]},
+        )],
+        "cmdclass": {"build_ext": BuildExtension},
+    }
 
-sources = [os.path.join(pybind_fn) if pybind_fn is not None else None]
-
-include_dirs=['snngrow/snngrow_backend/cutlass_extension/include', 'snngrow/snngrow_backend/spikegemm']
-
-for fpath in glob.glob(os.path.join("snngrow", "snngrow_backend", "torch_gemm", "*")):
-    if (fpath.endswith(".cpp") and device in ["cpu", "cuda"]) or (
-        fpath.endswith(".cu") and device == "cuda"
-    ):
-        sources.append(fpath)
-
-extension_type = CUDAExtension if device == "cuda" else CppExtension
-
-extra_compile_args = {
-    "cxx": ["-O3"],
-    "nvcc": ["-O3"],
-}
-
-# Not on Windows
-if not os.name == 'nt':
-    extra_compile_args['cxx'] += ['-Wno-sign-compare']
-
-# OpenMP
-info = parallel_info()
-if ('backend: OpenMP' in info and 'OpenMP not found' not in info
-        and sys.platform != 'darwin'):
-    extra_compile_args['cxx'] += ['-DAT_PARALLEL_OPENMP']
-    if sys.platform == 'win32':
-        extra_compile_args['cxx'] += ['/openmp']
-    else:
-        extra_compile_args['cxx'] += ['-fopenmp']
-else:
-    print('Compiling without OpenMP...')
-
-# Compile for mac arm64
-if sys.platform == 'darwin':
-    extra_compile_args['cxx'] += ['-D_LIBCPP_DISABLE_AVAILABILITY']
-    if platform.machine == 'arm64':
-       extra_compile_args['cxx'] += ['-arch', 'arm64']
 
 setup(
     name="snngrow",
@@ -92,30 +58,17 @@ setup(
     author="AETAS",
     author_email="leiyunlin@bit.edu.cn, gaolanyu@bit.edu.cn",
     description="Third-generation Artificial Intelligence SNN Universal Implementation",
-    long_description=long_description,
+    long_description=(root / "README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
-    url="https://github.com/snngrow/snngrow", 
-    install_requires=install_requires,
-    python_requires='>=3.6,<=3.10',
+    url="https://github.com/snngrow/snngrow",
+    install_requires=(root / "requirements.txt").read_text().splitlines(),
+    python_requires=">=3.9",
     packages=find_packages(),
-    classifiers = [
-        'Development Status :: 3 - Alpha',
-        'Intended Audience :: Developers',
-        'License :: OSI Approved :: Apache Software License',
+    classifiers=[
+        "Development Status :: 3 - Alpha",
+        "Intended Audience :: Developers",
+        "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python :: 3 :: Only",
-        'Programming Language :: Python :: 3.6',
-        'Programming Language :: Python :: 3.7',
-        'Programming Language :: Python :: 3.8',
-        'Programming Language :: Python :: 3.9',
-        'Programming Language :: Python :: 3.10',
     ],
-    ext_modules=[
-            extension_type(
-                name ='snngrow_backend', 
-                sources = sources, 
-                include_dirs = include_dirs, 
-                extra_compile_args=extra_compile_args
-            )
-        ],
-    cmdclass={'build_ext': BuildExtension.with_options(use_ninja=False)}
+    **extension_options(),
 )
