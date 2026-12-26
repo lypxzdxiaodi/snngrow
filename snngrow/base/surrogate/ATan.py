@@ -31,7 +31,8 @@ class atan(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_output):
-        return atan_backward(grad_output, ctx.saved_tensors[0], ctx.alpha)
+        dx, _ = atan_backward(grad_output, ctx.saved_tensors[0], ctx.alpha)
+        return dx, None, None
 
 
 class ATan(SurrogateFunctionBase):

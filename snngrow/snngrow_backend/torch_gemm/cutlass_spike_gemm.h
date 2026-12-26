@@ -14,13 +14,10 @@
  * limitations under the License.
  *
  **************************************************************************************************/
-#include <torch/extension.h>
-#include <stdexcept>
+#pragma once
 
-template <typename type_A,
-          typename type_B,
-          typename type_C>
-void cutlass_spike_gemm(
-    torch::Tensor A,
-    torch::Tensor B,
-    torch::Tensor C);
+#include <ATen/core/Tensor.h>
+
+// Contract: nonempty contiguous row-major matrices on the guarded CUDA device.
+template <typename A, typename B>
+void cutlass_spike_gemm(const at::Tensor& a, const at::Tensor& b, at::Tensor& out);
