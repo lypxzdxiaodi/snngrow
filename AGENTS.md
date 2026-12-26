@@ -1,0 +1,55 @@
+# SNNGrow boolean-spike research
+
+## Intent and scope
+Develop a Python-usable SNN framework with boolean/packed forward spike payloads,
+conditional-add synapses, floating-point neuron state and surrogate gradients.
+This is not a binary-weight network unless the owner explicitly chooses that model.
+Start from `docs/research/boolean-spike-foundation.md`.
+
+## Working rules
+- Work on an isolated feature branch. Do not push to main, force-push, delete user
+  work, publish releases, or merge PRs without separate owner approval.
+- Do not change the public meaning of arithmetic to boolean logic. A sum/count is
+  numeric; OR is boolean. Unsupported operations must fail explicitly.
+- Preserve upstream licenses. Do not bulk-replace the vendored CUTLASS headers.
+- Keep SSH keys, tokens, usernames, host configuration and local environment logs
+  out of commits. Use already-authorized local credential stores.
+- No system/driver upgrades, global installs or costly/long training runs without
+  approval. Use an isolated environment and bounded smoke tests first.
+- Do not silently switch to dense float operations and call it a spike backend.
+- Record exactly what ran, what skipped, the commit and software/hardware versions.
+  CPU success is not CUDA validation. No speed/energy claims without measurement.
+
+## Loop
+Read the task -> reproduce/define expected behavior -> add a focused test -> make
+one scoped change -> run tests -> inspect the diff -> commit to a feature branch.
+Use draft PRs for review. Do not automatically merge. Stop for missing access,
+failed correctness tests or decisions that alter mathematical model/API semantics.
+This file is guidance; it does not launch a scheduled or background agent.
+
+## First commands
+```bash
+python tools/snngrow_preflight.py
+python -m pytest -q tests/test_bitspike.py
+```
+Tests are source-tree tests and do not establish that legacy setup.py installs.
+
+## Prioritized queue
+1. P0: On the intended GPU host, verify the actual GPU/driver/CUDA/PyTorch/toolchain;
+   reproduce installation and legacy GEMM behavior before changing the backend.
+   Add dtype/shape/empty-input, non-default-stream and multi-device tests. Audit
+   CUDAGuard/current stream, CUTLASS status, supported dtypes and gradient shape.
+2. P1: CUDA pack/unpack and boolean kernels matching the LSB-first payload contract;
+   register explicit operators with autograd/fake implementations where needed.
+   Check arbitrary lengths, tail bits, noncontiguous inputs and CPU/CUDA parity.
+3. P2: Packed-spike x float-weight conditional-add GEMM. Profile global/shared/
+   register traffic, block/warp/thread tiling and packing overhead. Keep the
+   reference backend as the oracle. Report losses versus dense GEMM too.
+4. P3: A genuinely packed differentiable spike wrapper or explicit gradient bridge
+   across neuron boundaries, then Conv2d (stride/padding/dilation/groups) with
+   reference tests before implicit-GEMM/fused implementations.
+5. P4: Fixed-seed training equivalence, end-to-end latency and peak memory; separate
+   storage compression, logical sparsity, skipped work, runtime and measured energy.
+
+Ask the owner before quantizing weights/state/gradients, redefining reset/residual
+semantics, adopting lossy communication or removing existing API compatibility.
