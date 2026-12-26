@@ -1,5 +1,9 @@
 # SNNGrow
 
+**Experimental packed CUDA branch** — Start with the [training example, build instructions and GPU measurements](docs/research/packed-cuda.md).
+Use `snngrow.experimental` for packed Conv2d, LIF and Linear. The installation steps below for upstream and PyPI do not include this branch.
+The bit-packed payload is smaller. Speed depends on operator shape and GPU load.
+
 <p align="center">
   	<img alt="SNNGrow" src="./docs/en/source/_static/logo.png" width=50%>
 </p>

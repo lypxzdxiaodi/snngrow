@@ -1,5 +1,9 @@
 # SNNGrow
 
+**当前分支提供实验性位打包 CUDA 算子。** 请先阅读[安装步骤、训练示例与 GPU 实测](docs/research/packed-cuda.md)。
+通过 `snngrow.experimental` 使用位打包 Conv2d、LIF 和 Linear。下方上游仓库与 PyPI 安装方式不包含本分支的改动。
+位打包减少了脉冲载荷，实际速度取决于算子形状和 GPU 负载。
+
 <p align="center">
   	<img alt="SNNGrow" src="./docs/en/source/_static/logo.png" width=50%>
 </p> 

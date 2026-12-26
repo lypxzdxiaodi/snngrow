@@ -4,7 +4,8 @@
 Develop a Python-usable SNN framework with boolean/packed forward spike payloads,
 conditional-add synapses, floating-point neuron state and surrogate gradients.
 This is not a binary-weight network unless the owner explicitly chooses that model.
-Start from `docs/research/boolean-spike-foundation.md`.
+Start from `docs/research/packed-cuda.md` for the training API, measured results
+and limitations. The initial reference is in `docs/research/boolean-spike-foundation.md`.
 
 ## Working rules
 - Work on an isolated feature branch. Do not push to main, force-push, delete user
@@ -30,11 +31,17 @@ This file is guidance; it does not launch a scheduled or background agent.
 ## First commands
 ```bash
 python tools/snngrow_preflight.py
-python -m pytest -q tests/test_bitspike.py
+python -m pytest -q tests
 ```
-Tests are source-tree tests and do not establish that legacy setup.py installs.
+Verify the installed wheel from outside the checkout too. Record skipped tests.
 
-## Prioritized queue
+## Original milestones
+The CUDA implementation through P3 and the first bounded P4 benchmark are in
+`5e07206`. For follow-up work, prioritize profiling the remaining Conv2d and
+linear gaps with repeatable comparisons on an idle GPU. The measurements so
+far do not show an end-to-end training speedup. Fake/compile integration,
+hardware counter profiling and energy measurement remain open.
+
 1. P0: On the intended GPU host, verify the actual GPU/driver/CUDA/PyTorch/toolchain;
    reproduce installation and legacy GEMM behavior before changing the backend.
    Add dtype/shape/empty-input, non-default-stream and multi-device tests. Audit

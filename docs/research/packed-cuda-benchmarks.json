@@ -1,0 +1,606 @@
+{
+  "code_commit": "5e07206300748952d46ac54f2775626fd453fada",
+  "shared_gpu": true,
+  "runs": [
+    {
+      "torch": "2.5.1+cu118",
+      "cuda": "11.8",
+      "gpu": "NVIDIA GeForce RTX 4090",
+      "tf32": false,
+      "settings": {
+        "rate": 0.01,
+        "seed": 2026,
+        "warmup": 6,
+        "repeats": 31,
+        "inner": 10,
+        "skip_training": false
+      },
+      "linear": {
+        "input": [
+          256,
+          512
+        ],
+        "weight": [
+          256,
+          512
+        ],
+        "actual_rate": 0.0098724365234375,
+        "packed_bytes": 16384,
+        "timings": {
+          "fp32": {
+            "median_us": 18.943999707698822,
+            "mad_us": 0.5120009183883667
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 23.14240038394928,
+            "mad_us": 0.7168009877204895
+          },
+          "prepacked": {
+            "median_us": 48.742398619651794,
+            "mad_us": 3.6864012479782104
+          },
+          "bool_pack_and_op": {
+            "median_us": 55.70560097694397,
+            "mad_us": 1.1264026165008545
+          },
+          "cutlass_bool_pretransposed": {
+            "median_us": 78.438401222229,
+            "mad_us": 4.300802946090698
+          },
+          "cutlass_bool_and_transpose": {
+            "median_us": 62.97600269317627,
+            "mad_us": 3.276801109313965
+          },
+          "pack": {
+            "median_us": 2.8672000393271446,
+            "mad_us": 0.20479988306760788
+          },
+          "threshold_pack": {
+            "median_us": 3.481600061058998,
+            "mad_us": 0.7168000563979149
+          },
+          "threshold_then_pack": {
+            "median_us": 5.836800113320351,
+            "mad_us": 0.30719973146915436
+          },
+          "unpack": {
+            "median_us": 3.3792000263929367,
+            "mad_us": 0.2048000693321228
+          }
+        }
+      },
+      "conv2d": {
+        "input": [
+          8,
+          16,
+          16,
+          16
+        ],
+        "weight": [
+          32,
+          16,
+          3,
+          3
+        ],
+        "actual_rate": 0.009307861328125,
+        "packed_bytes": 4096,
+        "timings": {
+          "fp32": {
+            "median_us": 15.360000729560852,
+            "mad_us": 0.4095986485481262
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 18.227200210094452,
+            "mad_us": 0.3071993589401245
+          },
+          "prepacked": {
+            "median_us": 28.05759906768799,
+            "mad_us": 9.711998701095581
+          },
+          "bool_pack_and_op": {
+            "median_us": 25.29279887676239,
+            "mad_us": 1.0239988565444946
+          },
+          "pack": {
+            "median_us": 2.8672000393271446,
+            "mad_us": 0.5119999870657921
+          },
+          "threshold_pack": {
+            "median_us": 2.764800004661083,
+            "mad_us": 0.1024000346660614
+          },
+          "threshold_then_pack": {
+            "median_us": 5.222399905323982,
+            "mad_us": 0.1024000346660614
+          },
+          "unpack": {
+            "median_us": 2.5887999683618546,
+            "mad_us": 0.1311998814344406
+          }
+        }
+      },
+      "classifier": {
+        "input": [
+          8,
+          8192
+        ],
+        "weight": [
+          10,
+          8192
+        ],
+        "actual_rate": 0.0102081298828125,
+        "packed_bytes": 8192,
+        "timings": {
+          "fp32": {
+            "median_us": 48.94720017910004,
+            "mad_us": 4.403200745582581
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 57.03679919242859,
+            "mad_us": 1.9456028938293457
+          },
+          "prepacked": {
+            "median_us": 4.505600035190582,
+            "mad_us": 0.4096001386642456
+          },
+          "bool_pack_and_op": {
+            "median_us": 35.53279936313629,
+            "mad_us": 2.8672009706497192
+          },
+          "cutlass_bool_pretransposed": {
+            "median_us": 1467.289638519287,
+            "mad_us": 63.79518508911133
+          },
+          "cutlass_bool_and_transpose": {
+            "median_us": 1136.240005493164,
+            "mad_us": 274.93438720703125
+          },
+          "pack": {
+            "median_us": 2.1503999829292297,
+            "mad_us": 0.1024000346660614
+          },
+          "threshold_pack": {
+            "median_us": 2.5599999353289604,
+            "mad_us": 0.2048000693321228
+          },
+          "threshold_then_pack": {
+            "median_us": 4.710400104522705,
+            "mad_us": 0.1024000346660614
+          },
+          "unpack": {
+            "median_us": 2.5599999353289604,
+            "mad_us": 0.10239984840154648
+          }
+        }
+      },
+      "conv_sigmoid_linear_forward_backward": {
+        "input": [
+          8,
+          16,
+          16,
+          16
+        ],
+        "conv_weight": [
+          32,
+          16,
+          3,
+          3
+        ],
+        "linear_weight": [
+          10,
+          8192
+        ],
+        "fp32_from_bool": {
+          "peak_delta_bytes": 1769984,
+          "median_us": 1088.0000114440918,
+          "mad_us": 193.12639236450195
+        },
+        "packed_from_bool": {
+          "peak_delta_bytes": 1651712,
+          "median_us": 1297.715187072754,
+          "mad_us": 132.81278610229492
+        }
+      }
+    },
+    {
+      "torch": "2.5.1+cu118",
+      "cuda": "11.8",
+      "gpu": "NVIDIA GeForce RTX 4090",
+      "tf32": false,
+      "settings": {
+        "rate": 0.1,
+        "seed": 2026,
+        "warmup": 6,
+        "repeats": 31,
+        "inner": 10,
+        "skip_training": false
+      },
+      "linear": {
+        "input": [
+          256,
+          512
+        ],
+        "weight": [
+          256,
+          512
+        ],
+        "actual_rate": 0.10047149658203125,
+        "packed_bytes": 16384,
+        "timings": {
+          "fp32": {
+            "median_us": 12.697599828243256,
+            "mad_us": 0.6143994629383087
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 20.070399343967438,
+            "mad_us": 0.8192002773284912
+          },
+          "prepacked": {
+            "median_us": 55.80800175666809,
+            "mad_us": 3.1744003295898438
+          },
+          "bool_pack_and_op": {
+            "median_us": 63.385599851608276,
+            "mad_us": 2.2527992725372314
+          },
+          "cutlass_bool_pretransposed": {
+            "median_us": 62.36159801483154,
+            "mad_us": 1.6384005546569824
+          },
+          "cutlass_bool_and_transpose": {
+            "median_us": 73.2159972190857,
+            "mad_us": 3.2767951488494873
+          },
+          "pack": {
+            "median_us": 3.7888001650571823,
+            "mad_us": 1.024000160396099
+          },
+          "threshold_pack": {
+            "median_us": 3.5840000957250595,
+            "mad_us": 0.5119998008012772
+          },
+          "threshold_then_pack": {
+            "median_us": 5.632000043988228,
+            "mad_us": 0.1024000346660614
+          },
+          "unpack": {
+            "median_us": 2.662399969995022,
+            "mad_us": 0.1024000346660614
+          }
+        }
+      },
+      "conv2d": {
+        "input": [
+          8,
+          16,
+          16,
+          16
+        ],
+        "weight": [
+          32,
+          16,
+          3,
+          3
+        ],
+        "actual_rate": 0.097564697265625,
+        "packed_bytes": 4096,
+        "timings": {
+          "fp32": {
+            "median_us": 16.076800227165222,
+            "mad_us": 0.6144002079963684
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 19.148799777030945,
+            "mad_us": 0.4096001386642456
+          },
+          "prepacked": {
+            "median_us": 28.26240062713623,
+            "mad_us": 0.7072001695632935
+          },
+          "bool_pack_and_op": {
+            "median_us": 34.09920036792755,
+            "mad_us": 2.3552000522613525
+          },
+          "pack": {
+            "median_us": 3.7888001650571823,
+            "mad_us": 1.4336001127958298
+          },
+          "threshold_pack": {
+            "median_us": 3.3792000263929367,
+            "mad_us": 0.3072001039981842
+          },
+          "threshold_then_pack": {
+            "median_us": 5.529600009322166,
+            "mad_us": 0.3072001039981842
+          },
+          "unpack": {
+            "median_us": 2.764800004661083,
+            "mad_us": 0
+          }
+        }
+      },
+      "classifier": {
+        "input": [
+          8,
+          8192
+        ],
+        "weight": [
+          10,
+          8192
+        ],
+        "actual_rate": 0.1018218994140625,
+        "packed_bytes": 8192,
+        "timings": {
+          "fp32": {
+            "median_us": 48.556798696517944,
+            "mad_us": 1.8240034580230713
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 55.70560097694397,
+            "mad_us": 2.867203950881958
+          },
+          "prepacked": {
+            "median_us": 4.915200173854828,
+            "mad_us": 0.4960000514984131
+          },
+          "bool_pack_and_op": {
+            "median_us": 36.65919899940491,
+            "mad_us": 3.891199827194214
+          },
+          "cutlass_bool_pretransposed": {
+            "median_us": 1388.2368087768555,
+            "mad_us": 107.31515884399414
+          },
+          "cutlass_bool_and_transpose": {
+            "median_us": 1124.0447998046875,
+            "mad_us": 335.15520095825195
+          },
+          "pack": {
+            "median_us": 2.1503999829292297,
+            "mad_us": 0.1024000346660614
+          },
+          "threshold_pack": {
+            "median_us": 2.8672000393271446,
+            "mad_us": 0.6144000217318535
+          },
+          "threshold_then_pack": {
+            "median_us": 4.8128001391887665,
+            "mad_us": 0.1024000346660614
+          },
+          "unpack": {
+            "median_us": 2.662399969995022,
+            "mad_us": 0.1024000346660614
+          }
+        }
+      },
+      "conv_sigmoid_linear_forward_backward": {
+        "input": [
+          8,
+          16,
+          16,
+          16
+        ],
+        "conv_weight": [
+          32,
+          16,
+          3,
+          3
+        ],
+        "linear_weight": [
+          10,
+          8192
+        ],
+        "fp32_from_bool": {
+          "peak_delta_bytes": 1769984,
+          "median_us": 1278.9759635925293,
+          "mad_us": 40.960025787353516
+        },
+        "packed_from_bool": {
+          "peak_delta_bytes": 1651712,
+          "median_us": 1310.0031852722168,
+          "mad_us": 90.52162170410156
+        }
+      }
+    },
+    {
+      "torch": "2.5.1+cu118",
+      "cuda": "11.8",
+      "gpu": "NVIDIA GeForce RTX 4090",
+      "tf32": false,
+      "settings": {
+        "rate": 0.5,
+        "seed": 2026,
+        "warmup": 6,
+        "repeats": 31,
+        "inner": 10,
+        "skip_training": false
+      },
+      "linear": {
+        "input": [
+          256,
+          512
+        ],
+        "weight": [
+          256,
+          512
+        ],
+        "actual_rate": 0.5008697509765625,
+        "packed_bytes": 16384,
+        "timings": {
+          "fp32": {
+            "median_us": 18.02240014076233,
+            "mad_us": 1.1263996362686157
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 17.715199291706085,
+            "mad_us": 1.331201195716858
+          },
+          "prepacked": {
+            "median_us": 48.43519926071167,
+            "mad_us": 1.5359997749328613
+          },
+          "bool_pack_and_op": {
+            "median_us": 55.11999726295471,
+            "mad_us": 2.121603488922119
+          },
+          "cutlass_bool_pretransposed": {
+            "median_us": 74.85439777374268,
+            "mad_us": 4.915201663970947
+          },
+          "cutlass_bool_and_transpose": {
+            "median_us": 63.79520297050476,
+            "mad_us": 10.038399696350098
+          },
+          "pack": {
+            "median_us": 2.5599999353289604,
+            "mad_us": 0
+          },
+          "threshold_pack": {
+            "median_us": 2.969600073993206,
+            "mad_us": 0.1024000346660614
+          },
+          "threshold_then_pack": {
+            "median_us": 5.427199974656105,
+            "mad_us": 0.1024000346660614
+          },
+          "unpack": {
+            "median_us": 2.5599999353289604,
+            "mad_us": 0
+          }
+        }
+      },
+      "conv2d": {
+        "input": [
+          8,
+          16,
+          16,
+          16
+        ],
+        "weight": [
+          32,
+          16,
+          3,
+          3
+        ],
+        "actual_rate": 0.5009765625,
+        "packed_bytes": 4096,
+        "timings": {
+          "fp32": {
+            "median_us": 12.902399897575378,
+            "mad_us": 0.8192002773284912
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 14.233599603176117,
+            "mad_us": 0.6144002079963684
+          },
+          "prepacked": {
+            "median_us": 31.641599535942078,
+            "mad_us": 1.4335989952087402
+          },
+          "bool_pack_and_op": {
+            "median_us": 37.06879913806915,
+            "mad_us": 4.198402166366577
+          },
+          "pack": {
+            "median_us": 2.764800004661083,
+            "mad_us": 0.5119999870657921
+          },
+          "threshold_pack": {
+            "median_us": 3.686400130391121,
+            "mad_us": 1.3312000781297684
+          },
+          "threshold_then_pack": {
+            "median_us": 4.608000069856644,
+            "mad_us": 0.4096001386642456
+          },
+          "unpack": {
+            "median_us": 3.0719999223947525,
+            "mad_us": 0.5119999870657921
+          }
+        }
+      },
+      "classifier": {
+        "input": [
+          8,
+          8192
+        ],
+        "weight": [
+          10,
+          8192
+        ],
+        "actual_rate": 0.4986572265625,
+        "packed_bytes": 8192,
+        "timings": {
+          "fp32": {
+            "median_us": 48.33280146121979,
+            "mad_us": 2.057597041130066
+          },
+          "bool_to_fp32_and_op": {
+            "median_us": 48.025599122047424,
+            "mad_us": 1.6384005546569824
+          },
+          "prepacked": {
+            "median_us": 24.166400730609894,
+            "mad_us": 5.433599650859833
+          },
+          "bool_pack_and_op": {
+            "median_us": 40.65279960632324,
+            "mad_us": 4.371199011802673
+          },
+          "cutlass_bool_pretransposed": {
+            "median_us": 1388.1343841552734,
+            "mad_us": 198.85435104370117
+          },
+          "cutlass_bool_and_transpose": {
+            "median_us": 1404.7231674194336,
+            "mad_us": 281.49757385253906
+          },
+          "pack": {
+            "median_us": 3.2767999917268753,
+            "mad_us": 0.4095999523997307
+          },
+          "threshold_pack": {
+            "median_us": 3.0719999223947525,
+            "mad_us": 0.3071999177336693
+          },
+          "threshold_then_pack": {
+            "median_us": 5.324799939990044,
+            "mad_us": 0.40959976613521576
+          },
+          "unpack": {
+            "median_us": 2.8672000393271446,
+            "mad_us": 0.3072001039981842
+          }
+        }
+      },
+      "conv_sigmoid_linear_forward_backward": {
+        "input": [
+          8,
+          16,
+          16,
+          16
+        ],
+        "conv_weight": [
+          32,
+          16,
+          3,
+          3
+        ],
+        "linear_weight": [
+          10,
+          8192
+        ],
+        "fp32_from_bool": {
+          "peak_delta_bytes": 1769984,
+          "median_us": 1283.5840225219727,
+          "mad_us": 117.8624153137207
+        },
+        "packed_from_bool": {
+          "peak_delta_bytes": 1651712,
+          "median_us": 1311.4368438720703,
+          "mad_us": 106.59847259521484
+        }
+      }
+    }
+  ]
+}
