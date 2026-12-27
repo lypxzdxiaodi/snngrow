@@ -198,9 +198,12 @@ __device__ __forceinline__ float fold(float* sums, int lane) {
 // Keep the original four-gradient fragment and 128-lane reduction order.
 // Each block owns several neighboring filters. A column of input gates
 // serves all O outputs, and a gradient fragment serves all I inputs.
-template <int W, int K, int S, int I, int O>
+template <int W, int K, int S, int I, int O, int Streams>
 __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
                               float* __restrict__ out, Conv p) {
+    // Resolve the number of packed sources once at dispatch. Separate
+    // instantiations keep the third pointer and its loads out of dual ADD.
+    static_assert(Streams == 2 || Streams == 3);
     constexpr int ow = W / S, vectors = ow * ow / 4, taps = K * K;
     constexpr unsigned window = (1u << (3 * S + K)) - 1;
     static_assert(I * O * taps <= 128, "each filter tap needs one final lane");
@@ -226,7 +229,7 @@ __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
                 const int idx = (n * p.ci + ic + i) * W + row;
                 const unsigned a = reinterpret_cast<const Row*>(src.ptr[0])[idx];
                 const unsigned b = reinterpret_cast<const Row*>(src.ptr[1])[idx];
-                const unsigned c = src.terms == 3
+                const unsigned c = Streams == 3
                     ? reinterpret_cast<const Row*>(src.ptr[2])[idx] : 0u;
                 unsigned m[2];
                 m[0] = add3(a, b, c, m[1]);
@@ -235,7 +238,9 @@ __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
                     const unsigned line = m[l];
                     const unsigned mask = K == 3 ? __funnelshift_r(line << 1, line >> 31, x)
                                                   : line >> x;
-                    if (!(mask & window)) continue;
+                    // Predicate individual low bits. Only the less common
+                    // carry plane benefits from skipping whole windows.
+                    if (l && !(mask & window)) continue;
                     #pragma unroll
                     for (int j = 0; j < 4; ++j) {
                         #pragma unroll
@@ -276,13 +281,17 @@ __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
 
 template <int W, int K, int S>
 void launch_training(Sources src, const float* grad, float* out, Conv p, cudaStream_t stream) {
-    // Reuse dy across a pair of input channels for long reductions. Short
-    // reductions and projections reuse the same gate over four dy vectors.
-    constexpr int inputs = K == 1 || W / S >= 16 ? 2 : 1;
+    // Share dy across two inputs down to 8x8 outputs. A 4x4
+    // output reuses one packed mask across four filters instead.
+    constexpr int inputs = K == 1 || W / S >= 8 ? 2 : 1;
     constexpr int outputs = K == 1 ? 4 : 4 / inputs;
     const dim3 grid(p.ci / inputs, p.co / outputs);
-    training_tile<W, K, S, inputs, outputs><<<grid, 128, 0, stream>>>(
-        src, reinterpret_cast<const Pixels*>(grad), out, p);
+    const auto* dy = reinterpret_cast<const Pixels*>(grad);
+    if (src.terms == 2) {
+        training_tile<W, K, S, inputs, outputs, 2><<<grid, 128, 0, stream>>>(src, dy, out, p);
+    } else {
+        training_tile<W, K, S, inputs, outputs, 3><<<grid, 128, 0, stream>>>(src, dy, out, p);
+    }
 }
 
 // General grouped/dilated path. Use bounded byte reads and 64-bit addresses

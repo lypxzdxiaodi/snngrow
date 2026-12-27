@@ -215,18 +215,62 @@ __global__ void spatial(Terms p, const Scalar* __restrict__ w, float* __restrict
     }
 }
 
-// A warp covers four adjacent output rows at stride two. The first
-// sixteen lanes inspect plane two, the rest inspect plane three. Each
-// lane reduces the nine input rows of one channel, so one ballot gives
-// both overlap masks for a 16-channel tile. A clear bit proves that the
-// whole warp can omit this plane for that channel.
-__device__ __forceinline__ unsigned overlap_planes(const unsigned (&tile)[3][16 * 33], int stripe) {
+// All streams agree on a window if the union equals the intersection.
+// A warp owns four adjacent output rows. Include their halo in the
+// comparison so neighbouring warps can dispatch independently.
+template <int S, int Streams, int Size>
+__device__ __forceinline__ unsigned classify_channels(
+    const unsigned (&tile)[Streams][Size], unsigned& planes) {
+    static_assert((S == 1 && Streams == 2) || (S == 2 && Streams == 3));
+    constexpr int chunk = S == 1 ? 32 : 16;
+    constexpr int lines = S == 1 ? 34 : 33;
+    static_assert(Size == chunk * lines);
+    // For triples both half-warps test the same 16 channel equalities.
+    // Lanes 0..15 vote on plane two, lanes 16..31 vote on plane three.
+    // For pairs a single overlap ballot spans all 32 input channels.
     const int lane = threadIdx.x % 32;
-    const int first = (lane % 16) * 33 + stripe;
-    unsigned bits = 0;
+    const int first = (lane % chunk) * lines + (threadIdx.x / 32) * 4 * S;
+    unsigned differences = 0, active = 0;
     #pragma unroll
-    for (int r = 0; r < 9; ++r) bits |= tile[1 + lane / 16][first + r];
-    return __ballot_sync(0xffffffffu, bits != 0);
+    for (int r = 0; r < 3 * S + 3; ++r) {
+        const unsigned last = tile[Streams - 1][first + r];
+        differences |= tile[0][first + r] ^ last;
+        active |= (S == 2 && lane < 16) ? tile[1][first + r] : last;
+    }
+    planes = __ballot_sync(0xffffffffu, active != 0);
+    return __ballot_sync(0xffffffffu, differences == 0);
+}
+
+// Sharing one predicate must preserve each FP32 rounding step.
+template <int S, int Pixels, int Outputs, int Streams, int Size>
+__device__ __forceinline__ void tied_channel(
+    Fragment<Outputs> (&sum)[Pixels], const Fragment<8>* filter,
+    const unsigned (&tile)[Streams][Size], int c, int y, int x) {
+    constexpr int chunk = S == 1 ? 32 : 16;
+    constexpr int lines = S == 1 ? 34 : 33;
+    constexpr int K = 3, taps = 9, fragment = 8, packs = Outputs / fragment;
+    #pragma unroll
+    for (int r = 0; r < K; ++r) {
+        const unsigned bits = tile[0][c * lines + y * S + r];
+        #pragma unroll
+        for (int s = 0; s < K; ++s) {
+            #pragma unroll
+            for (int j = 0; j < Pixels; ++j) {
+                const unsigned tap = 1u << (j * S + s);
+                const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                #pragma unroll
+                for (int t = 0; t < Streams; ++t) {
+                    #pragma unroll
+                    for (int q = 0; q < packs; ++q) {
+                        const auto f = filter[(q * chunk + c) * taps + r * K + s];
+                        #pragma unroll
+                        for (int o = 0; o < fragment; ++o)
+                            if (bits & bit) sum[j][q * fragment + o] += f[o];
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Each thread accumulates two pixels and sixteen filters. Keep each
@@ -286,7 +330,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     // Keep four dense channels together even when the sparse-tile
     // shortcut prevents automatic unrolling of the outer loop.
     constexpr int group = Outputs == 16 ? 4 : 1;
-    constexpr int channel_unroll = many ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
+    constexpr int channel_unroll = (full || many) ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
     // A 1x1 projection reads only the selected rows. Overlapping 3x3
     // windows consume one shared strip instead of one patch per output.
     constexpr int lines = K == 1 ? Height : (Height - 1) * S + K;
@@ -329,7 +373,6 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             }
         }
         bool occupied = false;
-        unsigned differences = 0;
         constexpr int input_lines = (full || triple) ? Width : lines;
         for (int i = tid; i < chunk * input_lines; i += threads) {
             const int iy = K == 1 ? (row + i % lines) * S : row * S + i % lines - 1;
@@ -341,12 +384,10 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 // this preserves each FP32 rounding step in tap order.
                 const unsigned left = reinterpret_cast<const uint32_t*>(p.src[0])[src];
                 const unsigned right = reinterpret_cast<const uint32_t*>(p.src[1])[src];
-                differences |= left ^ right;
                 const unsigned either = left | right, both = left & right;
                 const int dst = (i / Width) * lines + 1 + i % Width;
                 if constexpr (triple) {
                     const unsigned third = reinterpret_cast<const uint32_t*>(p.src[2])[src];
-                    differences |= left ^ third;
                     tile[0][dst] = either | third;
                     tile[1][dst] = both | (either & third);
                     tile[2][dst] = both & third;
@@ -425,50 +466,30 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 }
                 continue;
             }
-        } else if constexpr (full || triple) {
-            // Fold a tile-wide equality test into the existing barrier.
-            // No sampling: one unequal bit, even in a halo row, requires
-            // the regular overlap path. Different tiles decide separately.
-            if (!__syncthreads_or(differences != 0)) {
-                // All streams fire together. Reuse a single predicate
-                // while preserving the original FP32 additions in order.
-                constexpr int repeat = triple ? 2 : 4;
-                #pragma unroll repeat
-                for (int c = 0; c < chunk; ++c) {
-                    #pragma unroll
-                    for (int r = 0; r < K; ++r) {
-                        const unsigned bits = tile[0][c * lines + y * S + r];
-                        #pragma unroll
-                        for (int s = 0; s < K; ++s) {
-                            #pragma unroll
-                            for (int j = 0; j < Pixels; ++j) {
-                                const unsigned tap = 1u << (j * S + s);
-                                const unsigned bit = x ? tap << (x - 1) : tap >> 1;
-                                #pragma unroll
-                                for (int t = 0; t < streams; ++t) {
-                                    #pragma unroll
-                                    for (int q = 0; q < packs; ++q) {
-                                        const auto f = filter[(q * chunk + c) * taps + r * K + s];
-                                        #pragma unroll
-                                        for (int o = 0; o < fragment; ++o)
-                                            if (bits & bit) sum[j][q * fragment + o] += f[o];
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                continue;
-            }
         } else {
             __syncthreads();
         }
+        unsigned tied = 0, planes = 0;
+        if constexpr (full || triple)
+            tied = classify_channels<S>(tile, planes);
+        if constexpr (full || triple) {
+            // Keep the larger unrolled loop when this whole warp is tied.
+            // Mixed stripes take the per-channel decisions below.
+            if (tied == 0xffffffffu) {
+                constexpr int repeat = triple ? 2 : 4;
+                #pragma unroll repeat
+                for (int c = 0; c < chunk; ++c)
+                    tied_channel<S>(sum, filter, tile, c, y, x);
+                continue;
+            }
+        }
         if constexpr (triple) {
             static_assert(chunk == 16 && lines == 33 && threads == 128);
-            const unsigned planes = overlap_planes(tile, (tid / 32) * 8);
             #pragma unroll 2
             for (int c = 0; c < chunk; ++c) {
-                if (planes & (1u << (c + 16)))
+                if (tied & (1u << c))
+                    tied_channel<S>(sum, filter, tile, c, y, x);
+                else if (planes & (1u << (c + 16)))
                     add_triple_channel<3>(sum, filter, tile, c, y, x);
                 else if (planes & (1u << c))
                     add_triple_channel<2>(sum, filter, tile, c, y, x);
@@ -482,12 +503,15 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 for (int channel = 0; channel < group; ++channel) {
                     const int c = first + channel;
                     if constexpr (full) {
+                        if (tied & (1u << c)) {
+                            tied_channel<S>(sum, filter, tile, c, y, x);
+                            continue;
+                        }
                         // All lanes in this warp consume the same input channel.
                         // If the three rows have no overlap in any lane, only
                         // the first bit plane can contribute to this channel.
                         const int top = c * lines + y * S;
-                        const unsigned overlap = tile[1][top] | tile[1][top + 1] | tile[1][top + 2];
-                        if (!__any_sync(0xffffffffu, overlap != 0)) {
+                        if (!(planes & (1u << c))) {
                             #pragma unroll
                             for (int r = 0; r < K; ++r) {
                                 const unsigned bits = tile[0][top + r];

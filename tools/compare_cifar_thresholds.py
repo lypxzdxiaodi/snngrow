@@ -13,6 +13,9 @@ add --require-aligned 1e-5. --amp fp16|bf16 enables CUDA autocast and
 The ordered references follow the packed gate's mixed precision policy.
 Stock SJ CuPy cannot run BF16 neurons on some versions. Such cases are
 recorded as unsupported and a separate FP32-neuron adapter is measured.
+--fp32-readout uses the same FP32 output projection for every backend and
+reports the isolated AMP head error on the same packed network's pooled
+features. Native rows in this mode keep native convolutions and neurons.
 --factorize adds independent controls for cell and BN precision, master
 weights, gradient rounding, native convolution layout and SJ CuPy FMA.
 It includes --ablate-cupy. --repeat-plif reruns the ordered SJ CuPy
@@ -28,7 +31,7 @@ from math import isfinite, prod
 import torch
 from torch.nn.functional import cross_entropy
 
-from snngrow.experimental import PackedResNet
+from snngrow.experimental import FP32Readout, PackedResNet
 from . import benchmark_cifar_training as training
 from . import compare_cifar, diagnose_cifar, train_cifar
 from .resnet_reference import (_fire, has_atgf, ordered_current, ordered_sj_model,
@@ -137,6 +140,39 @@ def _autocast(dtype):
     return torch.autocast("cuda", dtype=dtype or torch.float16, enabled=dtype is not None)
 
 
+def _readout_deltas(fc, features, labels, dtype, scale):
+    """Independent dense oracle on fixed, detached rates. No new gate decisions."""
+    if features.dtype != torch.float32 or not isinstance(fc, FP32Readout):
+        raise ValueError("expected FP32 pooled features and classifier")
+    rates = features.detach().requires_grad_()
+    params = dict(rates=rates, weight=fc.weight, bias=fc.bias)
+
+    def project(projection, enabled):
+        with _autocast(dtype if enabled else None):
+            scores = projection(rates).mean(0)
+            loss = cross_entropy(scores, labels)
+        return scores.detach(), _gradients(loss, params, scale)
+
+    def direct(x):
+        return torch.nn.functional.linear(x, fc.weight, fc.bias)
+
+    ref, grads = project(direct, False)
+    results = {}
+    for key, op in (("autocast", direct), ("fp32", fc)):
+        scores, actual = project(op, True)
+        errors = {k: training._difference({k: grads[k]}, {k: actual[k]})["relative_l2"]
+                  for k in params}
+        results[key] = dict(logits_dtype=str(scores.dtype),
+                            max_abs_logits=(scores - ref).abs().max().item(),
+                            grad_l2=training._difference(grads, actual)["relative_l2"],
+                            grad_l2_by_role=errors, exact=(
+                                torch.equal(scores, ref) and all(torch.equal(grads[k], actual[k])
+                                                                for k in params)))
+    if not results["fp32"]["exact"]:
+        raise AssertionError("FP32 head disagrees with independent projection")
+    return results
+
+
 def _gradient_roles(reference, packed):
     """Relative L2 per parameter family. Null denotes a zero reference norm."""
     groups = {}
@@ -237,9 +273,17 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
     reverse = {sj_key(k): k for k in original}
     reset(model)
     with diagnose_cifar._capture(model) as events:
-        with _autocast(dtype):
-            logits = model(spikes)
-            loss = cross_entropy(logits, labels)
+        rates = []
+        probe = (model.fc.register_forward_pre_hook(
+            lambda fc, args: rates.append(args[0].detach()))
+            if isinstance(model.fc, FP32Readout) else None)
+        try:
+            with _autocast(dtype):
+                logits = model(spikes)
+                loss = cross_entropy(logits, labels)
+        finally:
+            if probe is not None:
+                probe.remove()
         grads = _gradients(loss, dict(model.named_parameters()), scale)
         packed = (logits.detach(), loss.item(), grads,
                   {k: t.clone() for k, t in model.named_buffers()})
@@ -247,6 +291,8 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
     expected = {names[c]: t.unpack() for c, t in events.items()}
     x = spikes.unpack().float()
     rows, pair = {}, {}
+    if rates:
+        rows["readout"] = _readout_deltas(model.fc, rates[0], labels, dtype, scale)
     mixed = dtype is not None
     multi = model.sew == "ADD" and model.add_backend != "counted"
     for kind, policy, precise, cupy_only in _cases(ablate, factorize, mixed, multi):
@@ -379,6 +425,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--amp", choices=("off", "fp16", "bf16"), default="off")
     parser.add_argument("--loss-scale", type=float)
+    parser.add_argument("--fp32-readout", action=argparse.BooleanOptionalAction, default=None,
+                        help="keep classifier FP32 on all backends, isolate AMP readout gradients")
     parser.add_argument("--skip", type=int, default=0)
     parser.add_argument("--repeat-plif", action="store_true",
                         help="repeat SJ CuPy PLIF backward with atomic and fixed block reductions")
@@ -401,6 +449,8 @@ def main(argv=None):
     if limit is not None and (not isfinite(limit) or limit < 0):
         parser.error("expected a finite nonnegative relative gradient tolerance")
     args, cfg, state = compare_cifar._arguments(rest, description=__doc__, batch_size=16, batches=8)
+    if options.fp32_readout is not None:
+        cfg.fp32_readout = options.fp32_readout
     if (not 0 <= options.skip < cfg.max_eval_batches or args.output.exists()
             or cfg.bn_mode not in ("torch", "stats") or cfg.add_backend not in (
                 "auto", "ordered", "fused", "counted")
@@ -417,6 +467,11 @@ def main(argv=None):
                               options.factorize, options.repeat_plif)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = previous
+    if getattr(cfg, "fp32_readout", False):
+        report["readout_protocol"] = (
+            "FP32 classifier on all backends. Compare autocast and FP32 heads against "
+            "autocast-disabled linear on the same pooled packed-network rates. "
+            "Head-only gradient L2 covers dRates, dWeight and dBias.")
     if options.repeat_plif:
         report["fixed_decay_protocol"] = (
             "Two passes per reduction with identical ordered convolutions, FP32 neurons "

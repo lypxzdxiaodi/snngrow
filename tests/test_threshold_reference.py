@@ -416,3 +416,100 @@ def test_sj_plif_partial_reduction_is_local():
         with sj_fixed_decay(cell):
             raise RuntimeError("injected")
     assert cell.backward_kernel is previous
+
+
+def test_fp32_readout_cpu_api_and_old_schedule():
+    from snngrow.experimental import FP32Readout
+    from snngrow.experimental.schedule import _signature
+    from snngrow.training import Trainer, create_model
+
+    base = create_model(profile="tiny")
+    master = create_model(profile="tiny", fp32_readout=True)
+    master.load_state_dict(base.state_dict(), strict=True)
+    assert type(base.fc) is torch.nn.Linear and isinstance(master.fc, FP32Readout)
+    assert _signature(master) == _signature(base) + ["fp32_readout"]
+    x = torch.randn(2, 3, master.fc.in_features, requires_grad=True)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        y = master.fc(x)
+        assert base.fc(x).dtype == torch.bfloat16
+    assert y.dtype == torch.float32 and torch.equal(y, base.fc(x))
+    with pytest.raises(TypeError, match="numeric rates"):
+        master.fc(x.bool())
+    with pytest.raises(TypeError, match="FP32 parameters"):
+        FP32Readout(3, 1).half()(torch.zeros(5, 3))
+    with pytest.raises(TypeError, match="must be a bool"):
+        create_model(profile="tiny", fp32_readout="false")
+    with pytest.raises(ValueError, match="conflicts"):
+        Trainer(model=master, fp32_readout=False)
+
+
+def test_fp32_readout_resume(tmp_path):
+    pytest.importorskip("torchvision")
+    from snngrow.training import CIFARData, Trainer, create_model
+    from tools import train_cifar
+
+    data = CIFARData(fake=True, val_size=8, steps=1, batch_size=2, device="cpu")
+    model = create_model(profile="tiny", fp32_readout=True)
+    trainer = Trainer(model=model, data=data, epochs=2, max_train_batches=1,
+                      max_eval_batches=1)
+    trainer.fit(output=tmp_path, stop_after=1)
+    checkpoint = tmp_path / "last.pt"
+    with pytest.raises(ValueError, match="mismatch for --fp32-readout"):
+        Trainer(fp32_readout=False).fit(resume=checkpoint)
+    cfg, state = train_cifar._arguments(["--resume", str(checkpoint)])
+    assert cfg.fp32_readout and state["config"].pop("fp32_readout")
+    legacy = tmp_path / "legacy.pt"
+    torch.save(state, legacy)
+    cfg, _ = train_cifar._arguments(["--resume", str(legacy)])
+    assert not cfg.fp32_readout
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA autocast required")
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_fp32_readout_scaled_backward(dtype):
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unavailable")
+    from snngrow.experimental import FP32Readout
+    from tools.compare_cifar_thresholds import _readout_deltas
+
+    head = FP32Readout(19, 11, device="cuda")
+    x = torch.rand(3, 8, 19, device="cuda", requires_grad=True)
+    labels = torch.arange(8, device="cuda")
+    result = _readout_deltas(head, x, labels, dtype, 128)
+    assert result["fp32"]["exact"] and result["fp32"]["grad_l2"] == 0
+    assert not result["autocast"]["exact"]
+    assert result["autocast"]["grad_l2_by_role"]["rates"] > 0
+    assert x.grad is None and head.weight.grad is None
+    with torch.autocast("cuda", dtype=dtype):
+        y = head(x)
+        assert y.dtype == torch.float32
+        assert F.linear(x, head.weight).dtype == dtype
+    # A scaled derivative larger than the maximum finite FP16 value must
+    # reach the classifier without a cast of dOutput.
+    (y.sum() * 131072).backward()
+    assert torch.isfinite(x.grad).all() and torch.isfinite(head.weight.grad).all()
+    assert torch.equal(head.bias.grad, torch.full_like(head.bias, 24 * 131072))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="packed CUDA required")
+@pytest.mark.parametrize("streams", [1, 2])
+def test_ordered_stage_two_current_sm86(streams):
+    if (torch.cuda.get_device_capability() != (8, 6)
+            or torch.backends.cudnn.version() != 90100):
+        pytest.skip("SM86 / cuDNN 9.1 regression")
+    pytest.importorskip("snngrow_backend")
+    from snngrow.experimental import PackedConv2d, PackedSpikes, packed_terms_conv2d
+
+    rng = torch.Generator(device="cuda").manual_seed(1016)
+    masks = [torch.rand(64, 128, 16, 16, generator=rng, device="cuda") < .63
+             for _ in range(streams)]
+    conv = PackedConv2d(128, 128, 3, padding=1, bias=False, backend="cuda").cuda()
+    with torch.no_grad(), torch.backends.cudnn.flags(enabled=True, deterministic=True,
+                                                    benchmark=False, allow_tf32=False):
+        conv.weight.uniform_(-.23, .23, generator=rng)
+        terms = [PackedSpikes.from_bool(x) for x in masks]
+        y = conv(terms[0]) if streams == 1 else packed_terms_conv2d(
+            terms, conv, add_backend="ordered")
+        ref = ordered_dense_conv2d(sum(m.float() for m in masks), conv.weight,
+                                   (1, 1), (1, 1), streams)
+        torch.testing.assert_close(y, ref, rtol=0, atol=0)

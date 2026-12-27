@@ -31,13 +31,13 @@ def _options(**options):
         if value is None:
             continue
         name = key.replace("_", "-")
-        if key in ("compact_pool", "training_graph", "deterministic_cudnn",
+        if key in ("compact_pool", "training_graph", "deterministic_cudnn", "fp32_readout",
                    "fake", "calibrate", "download", "eval_only", "test", "reprofile_execution"):
             if not isinstance(value, bool):
                 raise TypeError(f"{key} must be a bool")
             if value:
                 flags.append("--" + name)
-            elif key in ("compact_pool", "training_graph", "deterministic_cudnn"):
+            elif key in ("compact_pool", "training_graph", "deterministic_cudnn", "fp32_readout"):
                 flags.append("--no-" + name)
             elif key in ("fake", "calibrate"):
                 # Explicit False must take precedence over a checkpoint default.
@@ -95,7 +95,7 @@ def _remember_run(model, args, epoch):
 def _factory_model(args, saved=None):
     model = cifar._build_model(args, saved)
     keys = ("model", "dataset", "profile", "neuron", "cnf", "bn_mode", "memory_efficient",
-            "add_backend", "device")
+            "add_backend", "device", "fp32_readout")
     model._cifar_options = {k: getattr(args, k) for k in keys}
     model._cifar_structure = _architecture(model)
     if saved is not None:
@@ -139,15 +139,16 @@ def _preserve_mode(model, *, training=False):
 
 def create_model(name="spiking_resnet18", *, dataset="cifar10", profile="full", neuron="if",
                  cnf="ADD", bn_mode="fused", memory_efficient="auto", add_backend="auto",
-                 device="cpu"):
+                 fp32_readout=False, device="cpu"):
     """Build a built-in or registered packed classifier for 10 or 100 classes.
 
+    fp32_readout=True keeps the built-in classifier in FP32 under AMP.
     Registered factories define their own architecture. Only dataset and
     device are passed through to select num_classes and backend.
     """
     args, _ = _options(model=name, dataset=dataset, profile=profile, neuron=neuron,
                        cnf=cnf, bn_mode=bn_mode, memory_efficient=memory_efficient,
-                       add_backend=add_backend, device=device)
+                       add_backend=add_backend, device=device, fp32_readout=fp32_readout)
     return _factory_model(args)
 
 

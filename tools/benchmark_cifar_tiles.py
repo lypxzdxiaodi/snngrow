@@ -39,10 +39,19 @@ def case(args, batch, spec, baseline=None):
         # Consume the same random draws for matched independent and
         # coincident runs. Pack each term separately in both cases.
         x = torch.rand_like(dense) < args.rate
-        if args.coincident:
-            if shared is None:
-                shared = x
+        if shared is None:
+            shared = x
+        elif args.coincident:
             x = shared
+        elif args.shared_channels:
+            # Repeat inside each 16-channel tile so the previous whole-tile
+            # equality check cannot accept a partially shared block.
+            dst = x.view(batch, -1, 16, side, side)
+            src = shared.view_as(dst)
+            dst[:, :, :args.shared_channels].copy_(src[:, :, :args.shared_channels])
+            del dst, src
+        elif args.shared_rows:
+            x[:, :, :args.shared_rows].copy_(shared[:, :, :args.shared_rows])
         inputs.append(PackedSpikes.from_bool(x))
         dense.add_(x)
         del x
@@ -96,6 +105,8 @@ def case(args, batch, spec, baseline=None):
         torch.testing.assert_close(prior, target, atol=2e-4, rtol=2e-4)
         if args.baseline_ordered or args.baseline_counted:
             torch.testing.assert_close(prior, y, atol=0, rtol=0)
+        if args.training_tiles and not torch.equal(prior.view(torch.int32), y.view(torch.int32)):
+            raise AssertionError("packed weight gradient differs from the prior extension")
         delta = (prior - y).abs().max().item()
         del prior
         funcs = {"torch": reference, "packed": lambda: raw(new), "baseline": lambda: raw(baseline)}
@@ -144,11 +155,19 @@ def main():
     parser.add_argument("--many-side", type=int, choices=(16, 32), default=32)
     parser.add_argument("--many-streams", action="store_true",
                         help="measure stride 1/2 sums with 3, 4, 6 and 8 bitstreams")
+    parser.add_argument("--training-tiles", action="store_true",
+                        help="exercise two- and three-stream dW tiles at 32, 16 and 8. "
+                             "Require identical FP32 bits when a prior extension is supplied")
     parser.add_argument("--wide-only", action="store_true",
                         help="only test the two 32x32 multi-stream spatial convolutions")
     parser.add_argument("--rate", type=float, default=.2)
-    parser.add_argument("--coincident", action="store_true",
-                        help="repeat the same spike mask across all residual streams")
+    pattern = parser.add_mutually_exclusive_group()
+    pattern.add_argument("--coincident", action="store_true",
+                         help="repeat the same spike mask across all residual streams")
+    pattern.add_argument("--shared-channels", type=int, default=0,
+                         help="tie the first 1-15 channels per 16 in --wide-only cases")
+    pattern.add_argument("--shared-rows", type=int, default=0,
+                         help="tie the first 1-31 rows of --wide-only cases")
     parser.add_argument("--seed", type=int, default=9121)
     parser.add_argument("--inner", type=int, default=3)
     parser.add_argument("--repeats", type=int, default=9)
@@ -158,12 +177,18 @@ def main():
     args = parser.parse_args()
     if args.baseline_ordered and not (args.baseline and args.ordered):
         parser.error("baseline-ordered requires both --baseline and --ordered")
+    if args.training_tiles and (args.operation != "dw" or args.wide_only or args.many_streams):
+        parser.error("--training-tiles requires --operation dw without other shape filters")
     if args.baseline_counted and not (args.baseline and args.counted):
         parser.error("baseline-counted requires both --baseline and --counted")
     if (args.counted or args.ordered) and args.operation != "forward":
         parser.error("--ordered and --counted only affect forward")
     if min(args.inner, args.repeats, *args.batches) < 1 or not 0 <= args.rate <= 1:
         parser.error("expected positive iteration counts, batch sizes and rate in [0,1]")
+    if not (0 <= args.shared_channels < 16 and 0 <= args.shared_rows < 32):
+        parser.error("partial masks require 0-15 shared channels or 0-31 shared rows")
+    if (args.shared_channels or args.shared_rows) and (not args.wide_only or args.many_streams):
+        parser.error("partial masks require --wide-only without --many-streams")
     torch.manual_seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
     baseline = None
@@ -180,9 +205,13 @@ def main():
         ci = 2048 // args.many_side
         specs = [(args.many_side, ci, ci * stride, n, 3, stride)
                  for stride in (1, 2) for n in (3, 4, 6, 8)]
+    if args.training_tiles:
+        specs = [s for s in specs if s[0] >= 8 and s[3] in (2, 3)]
     runs = [case(args, b, spec, baseline) for b in args.batches for spec in specs]
     report = dict(batch="T*N", rate=args.rate, coincident=args.coincident, seed=args.seed, dtype="FP32", tf32=False,
-                  operation=args.operation, ordered=args.ordered, timing="interleaved with prepared operands",
+                  shared_channels=args.shared_channels, shared_rows=args.shared_rows,
+                  training_tiles=args.training_tiles, operation=args.operation,
+                  ordered=args.ordered, timing="interleaved with prepared operands",
                   native_pair=bool(baseline), counted=args.counted, baseline_counted=args.baseline_counted,
                   baseline_ordered=args.baseline_ordered, repeats=args.repeats, inner=args.inner, runs=runs)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")

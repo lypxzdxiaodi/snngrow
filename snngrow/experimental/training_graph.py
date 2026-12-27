@@ -63,7 +63,7 @@ def _pool_key(model, shape, amp, groups, limit):
     layout = tuple((name, t.shape, t.stride(), t.dtype) for name, t in
                    (*model.named_parameters(), *model.named_buffers()))
     cudnn = torch.backends.cudnn
-    return (model.fc.weight.device, tuple(shape), amp, modules, layout, groups,
+    return (next(model.parameters()).device, tuple(shape), amp, modules, layout, groups,
             "native", limit, cudnn.enabled, cudnn.allow_tf32, cudnn.deterministic,
             cudnn.benchmark, torch.backends.cuda.matmul.allow_tf32,
             torch.are_deterministic_algorithms_enabled())
@@ -236,6 +236,12 @@ class _CapturedSGD:
         torch.autograd.graph.increment_version((*params, *(b for b, _ in self.buffers.values())))
 
 
+class _ClassifierAdapter(nn.Module):
+    """Internal entry point for graph-safe, registered CIFAR classifiers."""
+
+    in_channels = 3
+
+
 class PackedTrainingGraph:
     """Single-stream packed ResNet training with FP32 parameters and optional BF16 AMP.
 
@@ -273,8 +279,8 @@ class PackedTrainingGraph:
     @torch.enable_grad()
     def __init__(self, model, example, labels, *, amp_dtype=None, optimizer=None, compact_pool=False,
                  pool_plan=None):
-        if not isinstance(model, PackedResNet):
-            raise TypeError("expected PackedResNet")
+        if not isinstance(model, (PackedResNet, _ClassifierAdapter)):
+            raise TypeError("expected PackedResNet or registered classifier adapter")
         _check_batch(example, labels)
         if amp_dtype not in (None, torch.bfloat16):
             raise ValueError("amp_dtype must be None or torch.bfloat16")

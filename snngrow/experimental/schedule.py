@@ -11,6 +11,7 @@ import torch
 
 from ._backend import cuda_extension, use_cuda
 from .block import PackedConvBNNeuron
+from .amp import FP32Readout
 from .neurons import PackedPLIFCell
 from .packed import PackedSpikes
 
@@ -30,6 +31,8 @@ def _signature(net):
     model = [list(net.layers), list(net.widths), net.in_channels, net.fc.out_features,
             net.small_stem, net.sew, type(net.stem.cell).__name__, net.stem.conv.backend,
             net.memory_efficient, net.add_backend, str(net.stem.conv.weight.dtype)]
+    if isinstance(net.fc, FP32Readout):
+        model.append("fp32_readout")
     return model if net.bn_mode == "fused" else model + [net.bn_mode]
 
 

@@ -30,8 +30,8 @@ from torch.utils.data import DataLoader, Subset
 from snngrow.experimental import PackedResNet, PackedTrainingGraph, calibrate_training_graph
 from snngrow.experimental.encoding import encode_rate, encode_latency
 from snngrow.experimental.training_schedule import _ExecutionMonitor
-from .registry import (_DEPTH, _build_custom, _custom, _custom_config, _custom_forward,
-                       _custom_state, _load_custom, list_models)
+from .registry import (_DEPTH, _RegisteredClassifier, _build_custom, _custom, _custom_config,
+                       _custom_forward, _custom_state, _graph_safe, _load_custom, list_models)
 
 
 _CUSTOM_FORMAT = "snngrow-cifar-custom-v1"
@@ -40,7 +40,8 @@ _CONFIG = ("dataset", "fake", "model", "profile", "neuron", "cnf", "steps", "bn_
            "batch_size", "epochs", "lr", "momentum", "weight_decay", "amp",
            "seed", "validation_seed", "workers", "device", "memory_efficient", "add_backend",
            "calibrate", "memory_budget_mib", "max_train_batches", "max_eval_batches", "val_size",
-           "training_graph", "deterministic_cudnn", "graph_policy", "compact_pool", "numeric_policy")
+           "training_graph", "deterministic_cudnn", "graph_policy", "compact_pool", "numeric_policy",
+           "fp32_readout")
 
 
 def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
@@ -88,6 +89,8 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
                    help="use deterministic cuDNN algorithms for spatial input gradients")
     p.add_argument("--memory-efficient", choices=("auto", "true", "false"), default="auto")
     p.add_argument("--add-backend", choices=("auto", "fused", "separate", "counted", "ordered"), default="auto")
+    p.add_argument("--fp32-readout", action=argparse.BooleanOptionalAction, default=False,
+                   help="keep the final classifier and logits in FP32 under autocast")
     p.add_argument("--bn-mode", choices=("fused", "torch", "stats"), default="fused")
     p.add_argument("--numeric-policy", choices=("exact", "guarded"), default="exact",
                    help="preserve gate order during automatic ADD calibration, or allow counted rounding")
@@ -129,8 +132,23 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     a.training_graph = a.graph_policy != "eager"
     a.calibrate = a.calibrate or a.memory_budget_mib is not None
     if _custom(a.model):
-        if a.training_graph or a.calibrate or a.compact_pool or a.reprofile_execution:
-            p.error("registered models use eager execution without ResNet calibration")
+        if a.fp32_readout:
+            p.error("use FP32Readout inside the registered model factory")
+        # A factory owns its layer schedule. For custom classifiers the
+        # calibration flag selects the execution policy, never ResNet tiles.
+        if not a.eval_only:
+            if (a.calibrate and a.graph_policy == "eager" and initial.graph_policy is None
+                    and initial.training_graph is None):
+                a.graph_policy = "auto"
+                a.training_graph = True
+            requested = a.training_graph or a.calibrate or a.compact_pool or a.reprofile_execution
+            if requested and not _graph_safe(a.model):
+                p.error("registered models use eager execution unless registered with graph_safe=True")
+            if (a.calibrate or a.reprofile_execution) and a.graph_policy not in ("auto", "dynamic"):
+                p.error("use auto or dynamic for registered model calibration")
+            if a.compact_pool and not a.training_graph:
+                p.error("compact_pool requires a graph policy")
+        a.calibrate = False
         if (a.profile, a.neuron, a.cnf, a.bn_mode, a.memory_efficient, a.add_backend,
                 a.numeric_policy) != ("full", "if", "ADD", "fused", "auto", "auto", "exact"):
             p.error("set registered model architecture in the factory, not via ResNet options")
@@ -155,6 +173,8 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
         if a.encoding != saved["config"].get("encoding", "rate"):
             p.error("checkpoint mismatch for --encoding")
         if not a.eval_only:
+            if a.fp32_readout != saved["config"].get("fp32_readout", False):
+                p.error("checkpoint mismatch for --fp32-readout")
             fixed += ("lr", "momentum", "weight_decay", "batch_size", "amp", "device")
             if a.epochs <= saved["epoch"]:
                 p.error("training is complete. Set --epochs above the completed epoch to extend it")
@@ -193,7 +213,8 @@ def _model_config(a):
                 num_classes=_classes(a), neuron=a.neuron,
                 sew=a.cnf if a.model.startswith("sew") else None,
                 memory_efficient={"auto": "auto", "true": True, "false": False}[a.memory_efficient],
-                add_backend=a.add_backend, bn_mode=a.bn_mode)
+                add_backend=a.add_backend, bn_mode=a.bn_mode,
+                fp32_readout=getattr(a, "fp32_readout", False))
 
 
 def _build_model(a, saved=None):
@@ -313,8 +334,12 @@ class _GraphRunner:
         self.budget = budget
         self.report = self.graph = None
         self.previous, self.pool_plan = previous, pool_plan
+        self.checked = False
 
     def prepare(self, optimizer, x, y):
+        if not self.checked and isinstance(self.model, _RegisteredClassifier):
+            self.model.check_capture(x, y, self.dtype)
+            self.checked = True
         if self.monitor and self.monitor.pending:
             # The last epoch has synchronized. Drop borrowed gradients and
             # the previous graph pool before the independent probe copies.
@@ -552,7 +577,8 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
         full_batches = len(train.dataset) // a.batch_size
         if a.max_train_batches:
             full_batches = min(full_batches, a.max_train_batches)
-        training_graph = _GraphRunner(model, a.amp, a.graph_policy,
+        target = _RegisteredClassifier(model, a.model, _classes(a)) if custom else model
+        training_graph = _GraphRunner(target, a.amp, a.graph_policy,
                                       max(1, (stop - completed) * full_batches),
                                       a.memory_budget_mib * 2**20 if a.memory_budget_mib else None,
                                       a.compact_pool, execution, pool_plan)

@@ -262,3 +262,32 @@ def test_ordered_coincident_chunks(ext, dtype, terms, stride, oc):
         expected = ext.packed_terms_cuda(*args)
         actual = ext.packed_ordered_cuda(*args)
         assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("terms,stride,oc", [(2, 1, 64), (3, 2, 128)])
+def test_ordered_mixed_stripes_and_channels(ext, dtype, terms, stride, oc):
+    # Force different scheduling decisions in adjacent warps and groups.
+    # A changed halo bit must also disqualify its neighbour's equality test.
+    shape = (64, 64, 32, 32)
+    gen = torch.Generator(device="cuda").manual_seed(917)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        first = torch.rand(shape, device="cuda", generator=gen) < .8
+        xs = [ext.pack_cuda(first)]
+        for t in range(1, terms):
+            x = torch.rand(shape, device="cuda", generator=gen) < .8
+            x[:16, :, :24] = first[:16, :, :24]
+            x[16:32].view(16, 4, 16, 32, 32)[:, :, :12] = (
+                first[16:32].view(16, 4, 16, 32, 32)[:, :, :12])
+            x[32:] = first[32:]
+            n = torch.arange(32, device="cuda")
+            c = (n * 7 + t) % 64
+            # Include the last word, and flip distinct terms in triples.
+            y = torch.clamp((n % (8 // stride) + 1) * 4 * stride - n // 16, max=31)
+            x[n + 32, c, y, n] = ~x[n + 32, c, y, n]
+            xs.append(ext.pack_cuda(x))
+        w = torch.randn(oc, 64, 3, 3, generator=gen, device="cuda").to(dtype)
+        args = xs, w, shape, (stride, stride), (1, 1), (1, 1), 1
+        expected = ext.packed_terms_cuda(*args)
+        actual = ext.packed_ordered_cuda(*args)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))

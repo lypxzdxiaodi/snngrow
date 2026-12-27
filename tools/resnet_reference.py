@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from snngrow.experimental import PackedPLIFCell
+from snngrow.experimental import FP32Readout, PackedPLIFCell
 
 
 class Threshold(torch.autograd.Function):
@@ -93,7 +93,11 @@ def torch_resnet(model, x, observer=None, *, direct=False, fire=_fire):
                     x = x + z - x * z
                 else:
                     raise ValueError(model.sew)
-    return model.fc(x.mean((-2, -1)))
+    rates = x.mean((-2, -1))
+    if isinstance(model.fc, FP32Readout):
+        with torch.autocast(rates.device.type, enabled=False):
+            return F.linear(rates.float(), model.fc.weight, model.fc.bias)
+    return model.fc(rates)
 
 
 def sj_key(key):
@@ -127,6 +131,15 @@ def sj_model(model, backend):
         sj.maxpool = nn.Identity()
     functional.set_step_mode(sj, "m")
     functional.set_backend(sj, backend, instance=neuron.BaseNode)
+    if isinstance(model.fc, FP32Readout):
+        # Preserve SJ's own multi-step layer implementation; change only its
+        # autocast context. No alteration of the globally installed SJ class.
+        class FloatClassifier(layer.Linear):
+            def forward(self, x):
+                with torch.autocast(x.device.type, enabled=False):
+                    return super().forward(x.float())
+
+        sj.fc = FloatClassifier(model.fc.in_features, model.fc.out_features, step_mode="m")
     sj.load_state_dict({sj_key(name): val for name, val in model.state_dict().items()}, strict=True)
     return sj.to(model.fc.weight.device).train(model.training)
 
@@ -147,8 +160,8 @@ def ordered_dense_conv2d(x, weight, stride, padding, streams=1, *, policy="order
 
     Rounding a PyTorch leaf via .to(dtype).float() also rounds dWeight.
     Packed kernels instead return the FP32 sum of gated output derivatives.
-    Only this reference convolution disables autocast. The ordinary linear
-    readout and cross entropy retain the surrounding training AMP context.
+    The convolution disables autocast locally. The classifier follows the
+    model's readout policy and cross entropy keeps the outer AMP context.
 
     'matched' keeps the regular cuDNN layout and uses the packed precision
     policy. 'master' disables gate rounding and 'cast' also rounds dWeight.
@@ -271,6 +284,15 @@ def _ordered_fp32(x, weight, stride, padding, streams):
             return _split_current(x, weight, stride, padding, streams)
         lanes = _unary(x, streams)
         kernel = weight.repeat_interleave(streams, -1)
+    # The SM86 / cuDNN 9.1 algorithm for two interleaved columns
+    # changes tap order at the full CIFAR stage-2 tile. Zero columns
+    # change the stride without changing any value or derivative.
+    if (x.is_cuda and x.shape == (64, 128, 16, 16) and weight.shape == (128, 128, 3, 3)
+            and stride == (1, 1) and padding == (1, 1) and len(lanes) == 2
+            and torch.cuda.get_device_capability(x.device) == (8, 6)
+            and torch.backends.cudnn.version() == 90100):
+        lanes = (*lanes, torch.zeros_like(x))
+        kernel = weight.repeat_interleave(len(lanes), -1)
     n = len(lanes)
     return F.conv2d(torch.stack(lanes, -1).flatten(-2), kernel,
                     stride=(stride[0], n * stride[1]), padding=(padding[0], n * padding[1]))

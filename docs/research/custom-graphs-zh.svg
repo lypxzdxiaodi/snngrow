@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560" role="img" aria-labelledby="title desc">
+<title id="title">自定义分类器何时适合捕获训练图？</title><desc id="desc">RTX 3090   /   位打包 Conv–BN–IF、池化、Linear   /   T=2，N=16   /   240 个完整训练批次</desc>
+<rect width="1100" height="560" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">自定义分类器何时适合捕获训练图？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   位打包 Conv–BN–IF、池化、Linear   /   T=2，N=16   /   240 个完整训练批次</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">执行策略</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">单步 · 微秒</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">准备 · 毫秒</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">显存峰值增量 · MiB</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">FP32</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">选含 SGD 的图   ·   校准共 140.6 毫秒</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">即时执行</text>
+<rect x="267" y="182" width="164.91" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">891.8</text>
+<rect x="531" y="182" width="0.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="803" y="182" width="12.09" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.64</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">CUDA Graph</text>
+<rect x="267" y="222" width="54.04" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">292.2</text>
+<rect x="531" y="222" width="177.89" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">45.5</text>
+<rect x="803" y="222" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">24.00</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">含 SGD 的图</text>
+<rect x="267" y="262" width="44.32" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">239.7</text>
+<rect x="531" y="262" width="168.93" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">43.2</text>
+<rect x="803" y="262" width="162.25" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">22.00</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">BF16 自动混合精度</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">选含 SGD 的图   ·   校准共 142.8 毫秒</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">即时执行</text>
+<rect x="267" y="356" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">924.8</text>
+<rect x="531" y="356" width="0.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="803" y="356" width="12.10" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.64</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">CUDA Graph</text>
+<rect x="267" y="396" width="55.35" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">299.3</text>
+<rect x="531" y="396" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">45.8</text>
+<rect x="803" y="396" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">24.00</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">含 SGD 的图</text>
+<rect x="267" y="436" width="45.49" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">246.0</text>
+<rect x="531" y="436" width="168.33" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">43.0</text>
+<rect x="803" y="436" width="162.25" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">22.00</text>
+<text x="35" y="496" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">每项取 5 次更新的中位数，单步不计数据加载及编码。峰值增量计入图准备和专用显存池。</text>
+<text x="35" y="521" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">计划只有 36 个完整批次时，两种精度均选择即时执行。不足一批的尾批始终走即时执行。</text>
+</g></svg>

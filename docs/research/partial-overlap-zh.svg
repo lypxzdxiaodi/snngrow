@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" role="img" aria-labelledby="title desc">
+<title id="title">部分重叠时，有序 ADD 卷积可以更快</title><desc id="desc">RTX 3090   /   FP32   /   32 × 32，64 个输入通道，3 × 3 卷积   /   T × N = 128   /   发放率 80%</desc>
+<rect width="1100" height="640" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">部分重叠时，有序 ADD 卷积可以更快</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   FP32   /   32 × 32，64 个输入通道，3 × 3 卷积   /   T × N = 128   /   发放率 80%</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">共享范围</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">上版位打包 · 微秒</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">新版位打包 · 微秒</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">cuDNN · 微秒</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">双路</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">步长 1 · 64 个输出通道</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">每 16 通道共享 12 个</text>
+<rect x="267" y="182" width="174.81" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">742.4</text>
+<rect x="531" y="182" width="168.70" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">716.5</text>
+<rect x="803" y="182" width="78.28" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">332.5</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">每 32 行共享 24 行</text>
+<rect x="267" y="222" width="174.73" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">742.1</text>
+<rect x="531" y="222" width="167.25" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">710.3</text>
+<rect x="803" y="222" width="78.20" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">332.1</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">相互独立</text>
+<rect x="267" y="262" width="173.93" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">738.6</text>
+<rect x="531" y="262" width="176.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">747.5</text>
+<rect x="803" y="262" width="78.12" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">331.8</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">完全相同</text>
+<rect x="267" y="302" width="158.82" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">674.5</text>
+<rect x="531" y="302" width="159.06" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">675.5</text>
+<rect x="803" y="302" width="77.79" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">330.4</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">三路</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">步长 2 · 128 个输出通道</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">每 16 通道共享 12 个</text>
+<rect x="267" y="396" width="140.07" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">594.9</text>
+<rect x="531" y="396" width="126.99" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">539.3</text>
+<rect x="803" y="396" width="70.41" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">299.0</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">每 32 行共享 24 行</text>
+<rect x="267" y="436" width="141.21" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">599.7</text>
+<rect x="531" y="436" width="127.79" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">542.7</text>
+<rect x="803" y="436" width="71.06" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">301.8</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">相互独立</text>
+<rect x="267" y="476" width="140.25" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">595.6</text>
+<rect x="531" y="476" width="138.40" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">587.8</text>
+<rect x="803" y="476" width="70.64" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">300.0</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">完全相同</text>
+<rect x="267" y="516" width="122.25" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">519.2</text>
+<rect x="531" y="516" width="122.65" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">520.9</text>
+<rect x="803" y="516" width="70.89" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">301.1</text>
+<text x="35" y="576" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">耗时越短越好。三列使用相同刻度，取 19 轮测量的中位数，每轮调用 3 次。</text>
+<text x="35" y="601" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">cuDNN 从预先求和的浮点输入开始计时。两个位打包版本都接收独立存储的单比特位流。</text>
+</g></svg>

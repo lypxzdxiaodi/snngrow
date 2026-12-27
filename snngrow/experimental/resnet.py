@@ -5,6 +5,7 @@ import torch
 from torch import nn
 
 from .block import PackedConvBNNeuron
+from .amp import FP32Readout
 from .conv import PackedConv2d
 from .edges import packed_residual
 from .neurons import PackedIFCell, PackedPLIFCell
@@ -175,13 +176,15 @@ class PackedResNet(nn.Module):
     bn_mode="stats" also retains native statistics and packed rounding
     selectors for eligible training blocks with activation recomputation.
     Numeric projection merges use ordinary autograd.
+    fp32_readout=True disables AMP for the final linear classifier only.
+    Choose the same policy when restoring a manually saved state_dict.
     Only currents, neuron state and readout are numeric in the forward path.
     """
 
     def __init__(self, layers=(2, 2, 2, 2), *, widths=(64, 128, 256, 512),
                  in_channels=3, num_classes=1000, sew=None, neuron="if",
                  small_stem=False, memory_efficient=True, backend="auto", add_backend="auto",
-                 bn_mode="fused",
+                 bn_mode="fused", fp32_readout=False,
                  v_threshold=1., v_reset=0., detach_reset=False, alpha=4.,
                  init_tau=2., decay_input=True, device=None, dtype=None):
         super().__init__()
@@ -224,7 +227,11 @@ class PackedResNet(nn.Module):
                 cin = cout
             self.add_module(f"layer{stage}", nn.Sequential(*blocks))
         self.avgpool = PackedGlobalAvgPool2d(keepdim=False, backend=backend)
-        self.fc = nn.Linear(cin, num_classes, **factory)
+        if not isinstance(fp32_readout, bool):
+            raise TypeError("fp32_readout must be a bool")
+        if fp32_readout and (dtype or torch.get_default_dtype()) != torch.float32:
+            raise TypeError("fp32_readout needs FP32 parameters")
+        self.fc = (FP32Readout if fp32_readout else nn.Linear)(cin, num_classes, **factory)
         for module in self.modules():
             if isinstance(module, PackedConvBNNeuron):
                 module.bn_mode = bn_mode

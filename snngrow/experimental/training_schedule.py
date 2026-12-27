@@ -10,7 +10,8 @@ import torch
 from torch.nn.functional import cross_entropy
 
 from .resnet import PackedResNet
-from .training_graph import PackedTrainingGraph, _check_batch, _pool_key, _profile_id
+from .training_graph import (PackedTrainingGraph, _check_batch, _ClassifierAdapter,
+                             _pool_key, _profile_id)
 
 
 def _rebuild_us(row):
@@ -94,7 +95,8 @@ def _execution_key(model, optimizer, x, amp_dtype, compact_pool):
         groups.append((ids, opts))
     limit = torch.cuda.memory_stats(x.device).get("max_split_size")
     key = _pool_key(model, x.shape, amp_dtype, tuple(groups), limit)
-    route = model._plans.get((x.shape, str(x.device), str(amp_dtype or torch.float32)))
+    route = None if isinstance(model, _ClassifierAdapter) else model._plans.get(
+        (x.shape, str(x.device), str(amp_dtype or torch.float32)))
     return _profile_id((key, compact_pool, route))
 
 
@@ -268,9 +270,9 @@ def calibrate_training_graph(model, optimizer, example, labels, *, amp_dtype=Non
     """
     _check_batch(example, labels)
     device = example.device
-    if (device.type != "cuda" or not isinstance(model, PackedResNet)
+    if (device.type != "cuda" or not isinstance(model, (PackedResNet, _ClassifierAdapter))
             or not all(m.training for m in model.modules()) or torch.is_inference_mode_enabled()
-            or model.fc.weight.device != device):
+            or next(model.parameters()).device != device):
         raise ValueError("expected a training PackedResNet and inputs on one CUDA device")
     if type(optimizer) is not torch.optim.SGD:
         raise TypeError("expected torch.optim.SGD")
