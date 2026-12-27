@@ -10,7 +10,7 @@
 
 namespace {
 
-constexpr int threads = 256;
+constexpr int threads = snngrow_temporal::bptt_threads;
 
 struct Config {
     int64_t steps, frame, channels, spatial;
@@ -119,12 +119,6 @@ __global__ void sequence(const float* x, const float* initial, const float* w,
     }
 }
 
-__device__ __forceinline__ float warp_sum(float x) {
-    #pragma unroll
-    for (int d = 16; d > 0; d /= 2) x += __shfl_down_sync(0xffffffffu, x, d);
-    return x;
-}
-
 // One thread follows an entire neuron in reverse time. Accumulate channel
 // gradients in registers before reducing across batch and spatial positions.
 __global__ void bptt(const float* voltage, const float* slope, const float* w,
@@ -161,16 +155,7 @@ __global__ void bptt(const float* voltage, const float* slope, const float* w,
         if (da) da[i] = ga;
         if (db) db[i] = gb;
     }
-    if (dw) {
-        __shared__ float sums[threads / 32];
-        dk = warp_sum(dk);
-        if (tid % 32 == 0) sums[tid / 32] = dk;
-        __syncthreads();
-        if (tid < 32) {
-            dk = warp_sum(tid < threads / 32 ? sums[tid] : 0.f);
-            if (tid == 0) dw[blockIdx.x] = dk * (1.f - k) * k;
-        }
-    }
+    if (dw) snngrow_temporal::finish_decay_grad(dk, k, dw);
 }
 
 at::Tensor channel_sum(const at::Tensor& values, Config p) {

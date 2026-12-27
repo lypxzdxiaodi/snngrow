@@ -15,7 +15,8 @@ Stock SJ CuPy cannot run BF16 neurons on some versions. Such cases are
 recorded as unsupported and a separate FP32-neuron adapter is measured.
 --factorize adds independent controls for cell and BN precision, master
 weights, gradient rounding, native convolution layout and SJ CuPy FMA.
-It includes --ablate-cupy. The full report is written even on mismatch.
+It includes --ablate-cupy. --repeat-plif reruns the ordered SJ CuPy
+backward with and without the fixed-order scalar reduction adapter. The full report is written even on mismatch.
 """
 import argparse
 from contextlib import contextmanager, nullcontext
@@ -31,7 +32,8 @@ from snngrow.experimental import PackedResNet
 from . import benchmark_cifar_training as training
 from . import compare_cifar, diagnose_cifar, train_cifar
 from .resnet_reference import (_fire, has_atgf, ordered_current, ordered_sj_model,
-                               run, sj_convolution_policy, sj_key, sj_model, torch_resnet)
+                               run, sj_convolution_policy, sj_fixed_decay, sj_key, sj_model,
+                               torch_resnet)
 
 
 @contextmanager
@@ -157,7 +159,7 @@ def _cast_delta(matched, cast):
 
 
 def _reference(model, name, x, labels, packed, expected, keys, *, policy, dtype, scale,
-               fp32_cells=False, fp32_bn=False, details=False, pair=None):
+               fp32_cells=False, fp32_bn=False, details=False, pair=None, cell_grads=None):
     sj = name.startswith("sj_")
     changes, event_dtypes = {}, set()
 
@@ -193,6 +195,10 @@ def _reference(model, name, x, labels, packed, expected, keys, *, policy, dtype,
             return {k: tensors[sj_key(k)] for k in target}
         grads = restore(grads, packed[2])
         buffers = restore(buffers, packed[3])
+    if cell_grads is not None:
+        cell_grads.update({k: g for k, g in grads.items() if k.endswith(".cell.w")})
+        if not cell_grads:
+            raise ValueError("--repeat-plif requires learnable PLIF neurons")
     ref = y.detach(), loss.item(), grads, buffers
     counts = torch.stack([changes[k] for k in expected]).tolist()
     result = training._compare(ref, packed)
@@ -219,7 +225,8 @@ def _reference(model, name, x, labels, packed, expected, keys, *, policy, dtype,
     return report
 
 
-def _measure(model, models, spikes, labels, original, ablate, dtype, scale, factorize=False):
+def _measure(model, models, spikes, labels, original, ablate, dtype, scale, factorize=False,
+             repeat_plif=False):
     from spikingjelly.activation_based import functional
 
     @torch.no_grad()
@@ -252,7 +259,7 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
             keys = {ref.get_submodule(k if ref is model else sj_key(k + ".")[:-1]): k
                     for k in expected}
 
-            def evaluate(fp32_cells=False):
+            def evaluate(fp32_cells=False, cell_grads=None):
                 reset(ref)
                 try:
                     with _compiler(precise and backend == "sj_cupy",
@@ -260,12 +267,30 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
                         return _reference(ref, backend, x, labels, packed, expected, keys,
                                           policy=policy, dtype=dtype, scale=scale,
                                           fp32_cells=fp32_cells or kind in ("cells", "bn_cells"),
-                                          fp32_bn=kind == "bn_cells", details=factorize,
+                                          fp32_bn=kind == "bn_cells", details=factorize or cell_grads is not None,
+                                          cell_grads=cell_grads,
                                           pair=pair if kind in ("cast", "matched") else None)
                 finally:
                     if ref is not model:
                         functional.reset_net(ref)
 
+            if repeat_plif and kind == "ordered" and backend == "sj_cupy":
+                # Compare repeats within each identical dense implementation.
+                # Keep the adapter separate from the native and ordered probes.
+                for group, fixed in ((kind, False), ("fixed_decay", True)):
+                    first, second = {}, {}
+                    with sj_fixed_decay(ref) if fixed else nullcontext():
+                        report = evaluate(cell_grads=first)
+                        other = evaluate(cell_grads=second)
+                    row = rows.setdefault(group, {})
+                    row[backend] = report
+                    report["repeat_cell_grad"] = training._difference(first, second)
+                    report["repeat_cell_grad"]["identical"] = all(
+                        torch.equal(first[k].view(torch.int32), second[k].view(torch.int32))
+                        for k in first)
+                    report["repeat"] = {k: other[k] for k in
+                                        ("flips", "max_abs_logits", "loss_delta", "max_abs_bn", "grad_l2")}
+                continue
             try:
                 rows[kind][backend] = evaluate()
             except NotImplementedError as error:
@@ -284,7 +309,7 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
                 decisions=sum(prod(t.shape) for t in expected.values()), **rows)
 
 
-def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False):
+def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_plif=False):
     model = PackedResNet(**train_cifar._model_config(cfg), backend="cuda")
     model.load_state_dict(state["model"], strict=True)
     model.cuda().train()
@@ -303,7 +328,7 @@ def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False):
         digest.update(spikes.payload.cpu().numpy().tobytes())
         rows.append(dict(batch=i, samples=len(labels),
                          **_measure(model, models, spikes, labels.cuda(), buffers, ablate, dtype,
-                                    scale, factorize)))
+                                    scale, factorize, repeat_plif)))
     if len(rows) != cfg.max_eval_batches - skip:
         raise ValueError("requested range exceeds split")
     return dict(dataset=cfg.dataset, model=cfg.model, epoch=state["epoch"],
@@ -329,12 +354,23 @@ def _check(rows, max_l2):
     if not rows or not isfinite(max_l2) or max_l2 < 0:
         raise ValueError("expected nonempty results and finite, nonnegative tolerance")
     for row in rows:
-        for key in ("torch", "sj_torch", "sj_cupy"):
-            result = row["ordered"][key]
+        def check(key, result):
             l2 = result["grad_l2"]
             if (result["flips"] or result["max_abs_logits"] or result["max_abs_bn"]
-                    or l2 is None or not 0 <= l2 <= max_l2):
+                    or result.get("loss_delta", 0) or l2 is None or not 0 <= l2 <= max_l2):
                 raise AssertionError(f"aligned reference diverged at batch {row['batch']} / {key}")
+
+        for key in ("torch", "sj_torch", "sj_cupy"):
+            report = row["ordered"][key]
+            check(key, report)
+            if "repeat" in report:
+                check(key, report["repeat"])
+        if "fixed_decay" in row:
+            fixed = row["fixed_decay"]["sj_cupy"]
+            check("fixed_decay", fixed)
+            check("fixed_decay", fixed["repeat"])
+            if not fixed["repeat_cell_grad"]["identical"]:
+                raise AssertionError(f"fixed PLIF scalar gradients changed at batch {row['batch']}")
 
 
 def main(argv=None):
@@ -344,6 +380,8 @@ def main(argv=None):
     parser.add_argument("--amp", choices=("off", "fp16", "bf16"), default="off")
     parser.add_argument("--loss-scale", type=float)
     parser.add_argument("--skip", type=int, default=0)
+    parser.add_argument("--repeat-plif", action="store_true",
+                        help="repeat SJ CuPy PLIF backward with atomic and fixed block reductions")
     parser.add_argument("--factorize", action="store_true",
                         help="isolate convolution precision, layout, BN, neurons and CuPy FMA")
     parser.add_argument("--ablate-cupy", action="store_true",
@@ -376,9 +414,15 @@ def main(argv=None):
         torch.backends.cuda.matmul.allow_tf32 = False
         with torch.backends.cudnn.flags(enabled=True, benchmark=False, deterministic=True, allow_tf32=False):
             report = _analyze(cfg, state, options.skip, options.ablate_cupy, dtype, scale,
-                              options.factorize)
+                              options.factorize, options.repeat_plif)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = previous
+    if options.repeat_plif:
+        report["fixed_decay_protocol"] = (
+            "Two passes per reduction with identical ordered convolutions, FP32 neurons "
+            "and --fmad=false. Only fixed_decay replaces the CuPy atomic scalar sum with "
+            "per-block partials and torch.sum. repeat_cell_grad compares PLIF gradients "
+            "between repeats within that implementation.")
     report["native_cupy_options"] = list(configure.cuda_compiler_options)
     report["cupy"] = str(cupy.__version__)
     if options.factorize:

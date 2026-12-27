@@ -233,3 +233,32 @@ def test_ordered_warp_overlap_boundaries(ext, dtype, terms, stride, oc):
         expected = ext.packed_terms_cuda(*args)
         actual = ext.packed_ordered_cuda(*args)
         assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("terms,stride,oc", [(2, 1, 64), (3, 2, 128)])
+def test_ordered_coincident_chunks(ext, dtype, terms, stride, oc):
+    # Repeat values, not pointers. Interleave identical and near-identical
+    # tiles so a one-bit difference in the last row still affects dispatch.
+    shape = (64, 64, 32, 32)
+    gen = torch.Generator(device="cuda").manual_seed(916)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        mask = torch.rand(shape, device="cuda", generator=gen) < .8
+        mask[::4] = False
+        mask[1::4] = True
+        xs = []
+        for t in range(terms):
+            x = mask.clone()
+            # Exercise each plane, every pass through the shared tile and
+            # both endpoints of its channel and row ranges.
+            n = torch.arange(0, 48, device="cuda")
+            chosen = n[n % terms == t]
+            c = (chosen // terms % 4) * 16 + (chosen // (4 * terms) % 2) * 15
+            y = chosen // (8 * terms) % 2 * 31
+            x[chosen, c, y, 31 - y] = ~x[chosen, c, y, 31 - y]
+            xs.append(ext.pack_cuda(x))
+        w = torch.randn(oc, 64, 3, 3, generator=gen, device="cuda").to(dtype)
+        args = xs, w, shape, (stride, stride), (1, 1), (1, 1), 1
+        expected = ext.packed_terms_cuda(*args)
+        actual = ext.packed_ordered_cuda(*args)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))

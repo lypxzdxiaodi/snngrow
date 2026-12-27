@@ -340,6 +340,65 @@ def sj_convolution_policy(model, policy):
             m.policy = previous
 
 
+@contextmanager
+def sj_fixed_decay(model):
+    """Diagnostic SJ 0.0.0.0.14 adapter for FP32 CuPy PLIF neurons.
+
+    Keep the SJ surrogate, charge equations and within-block reduction.
+    Store one d(decay) per block and let torch reduce the partials in a
+    second pass. No global compiler or SJ class mutation. Use only on the
+    aligned FP32 neuron path, including under mixed-precision convolutions.
+    """
+    from spikingjelly.activation_based import neuron
+    from spikingjelly.activation_based.auto_cuda.neuron_kernel import ParametricLIFNodeBPTTKernel
+
+    class FixedDecayKernel(ParametricLIFNodeBPTTKernel):
+        used = False
+
+        @property
+        def tail(self):
+            # Refuse an unknown kernel rather than silently reporting its
+            # stock atomic reduction as the fixed-order control.
+            source = super().tail
+            atomic = "atomicAdd(grad_decay, sdata[0]);"
+            if source.count(atomic) != 1 or source.count("atomicAdd") != 1:
+                raise RuntimeError("unrecognized SJ PLIF reduction")
+            return source.replace(atomic, "grad_decay[blockIdx.x] = sdata[0];")
+
+        def __call__(self, grid, block, py_dict, *args, **kwargs):
+            out = py_dict["grad_decay"]
+            if len(grid) != 1 or out.numel() != 1 or out.dtype != torch.float32:
+                raise RuntimeError("expected one FP32 decay gradient and a 1-D grid")
+            parts = out.new_empty(grid)
+            # SJ may also prepare other tensors in-place in this dictionary.
+            py_dict["grad_decay"] = parts
+            try:
+                super().__call__(grid, block, py_dict, *args, **kwargs)
+                out.copy_(parts.sum())
+                self.used = True
+            finally:
+                py_dict["grad_decay"] = out
+
+    before = {}
+    try:
+        for cell in model.modules():
+            if not isinstance(cell, neuron.ParametricLIFNode) or cell.backend != "cupy":
+                continue
+            before[cell] = cell.backward_kernel
+            cell.backward_kernel = FixedDecayKernel(
+                decay_input=cell.decay_input, surrogate_function=cell.surrogate_function.cuda_codes,
+                hard_reset=cell.v_reset is not None, detach_reset=cell.detach_reset, dtype="float")
+        if not before:
+            raise ValueError("expected a CuPy PLIF model")
+        yield
+        if any(not isinstance(c.backward_kernel, FixedDecayKernel) or not c.backward_kernel.used
+               for c in before):
+            raise RuntimeError("fixed PLIF kernel did not execute for every neuron")
+    finally:
+        for cell, kernel in before.items():
+            cell.backward_kernel = kernel
+
+
 def ordered_sj_model(model, backend):
     """Independent SJ network with only its dense convolution layout changed."""
     sj = sj_model(model, backend)

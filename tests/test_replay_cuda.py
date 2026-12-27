@@ -129,3 +129,27 @@ def test_graph_replay_and_raw_validation(ext):
             invalid[index] = bad
             with pytest.raises(RuntimeError):
                 ext.replay_backward_cuda(*invalid)
+
+
+@pytest.mark.parametrize("steps,width", [(1, 17), (4, 8192), (7, 257), (16, 1031), (33, 509)])
+@pytest.mark.parametrize("decay,reset", [(True, 0.), (True, None), (False, -.125)])
+def test_plif_native_bn_replay_exact_vjp(ext, steps, width, decay, reset):
+    # Exercise a tail warp, multi-block reduction and segmented replay on
+    # another stream. A scalar tolerance can hide a different reduction tree.
+    with torch.cuda.stream(torch.cuda.Stream()):
+        generator = torch.Generator(device="cuda").manual_seed(157)
+        x = torch.randn(steps, 2, 3, width, generator=generator, device="cuda")
+        initial = torch.randn(*x.shape[1:], generator=generator, device="cuda")
+        w = x.new_tensor(-.113)
+        ds = torch.randn(*x.shape, generator=generator, device="cuda")
+        dv = torch.randn(*initial.shape, generator=generator, device="cuda")
+        skip = ext.pack_cuda(x > .2)
+        config = decay, .7, reset
+        _, _, u, slope = ext.temporal_skip_forward_cuda(
+            x, initial, w, None, None, *config, True, True, skip)
+        expected = ext.temporal_backward_cuda(
+            u, slope, w, None, None, ds, dv, *config, 4., False,
+            True, True, True, False, False)[:3]
+        actual = ext.replay_normalized_cuda(x, initial, w, ds, dv, *config, 4., False, skip)
+        for got, want in zip(actual, expected):
+            torch.testing.assert_close(got.view(torch.int32), want.view(torch.int32), rtol=0, atol=0)

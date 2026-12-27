@@ -51,6 +51,51 @@ def _eligible_add(unit):
             and conv.padding == (conv.kernel_size[0] // 2,) * 2)
 
 
+def _overlap(terms, counts):
+    """Count positions with two or more active gates directly in packed bytes."""
+    a, b = (t._data for t in terms[:2])
+    pair = a & b
+    if len(terms) == 3:
+        pair |= (a | b) & terms[2]._data
+    return counts[pair.long()].sum().item() / math.prod(terms[0].shape)
+
+
+def _combine_profiles(profiles, alternative):
+    """Prefer a measured win that survives the highest-overlap calibration batch.
+
+    Equal weight per example. Require a 3% aggregate win, no regression on
+    the most coincident case beyond 3% noise, and no outlier above 10%.
+    This only happens on a disposable model, before capture or training.
+    """
+    if len(profiles) == 1:
+        return profiles[0]
+    merged = {}
+    for name in profiles[0]:
+        if any(name not in p for p in profiles):
+            continue
+        rows = [p[name] for p in profiles]
+        us = {k: sum(r["median_us"][k] for r in rows) / len(rows)
+              for k in ("auto", alternative)}
+        overlap = [r["overlap"] for r in rows]
+        use = (us[alternative] < .97 * us["auto"]
+               and all(r["median_us"][alternative] <= r["median_us"]["auto"] *
+                       (1.03 if r["overlap"] == max(overlap) else 1.10) for r in rows))
+        info = dict(rows[0], sample_overlaps=overlap, max_overlap=max(overlap),
+                    mean_median_us=us, sample_median_us=[r["median_us"] for r in rows])
+        if "bitwise_equal" in info:
+            info["bitwise_equal"] = all(r["bitwise_equal"] for r in rows)
+            use &= info["bitwise_equal"]
+        info.update(use_alternative=use, counted=alternative == "counted" and use)
+        merged[name] = info
+    return merged
+
+
+def _profile_examples(net, x, guards, counts, alternative, *, verify=False):
+    profiles = [_profile_add(net, sample, counts, alternative, verify=verify)
+                for sample in (x, *guards)]
+    return _combine_profiles(profiles, alternative)
+
+
 @torch.no_grad()
 def _profile_add(net, x, counts, alternative, *, verify=False):
     """Observe each real ADD input on a disposable copy or frozen snapshot.
@@ -116,6 +161,7 @@ def _profile_add(net, x, counts, alternative, *, verify=False):
         us = {k: median(v) for k, v in samples.items()}
         rates = [counts[t._data.long()].sum().item() / math.prod(t.shape) for t in terms]
         report[name] = dict(shape=list(terms[0].shape), rates=rates, median_us=us,
+                            overlap=_overlap(terms, counts),
                             alternative=alternative, use_alternative=us[alternative] < .97 * us["auto"])
         if verify:
             report[name]["bitwise_equal"] = matches
@@ -287,7 +333,8 @@ def calibrate(net, sample, memory_budget_bytes=None, repeats=3, *, guard_samples
     On aligned ADD networks, time both packed routes on real internal spikes.
     Exclude switches that change firing decisions on the timing sample or
     additional same-shape guard_samples. These checks retain packed traces
-    for each sample. They do not change the batch used for performance.
+    for each sample. Layer timings cover all samples and guard the highest
+    overlap. Full-step timing still uses only the first batch.
     Under the default policy only tile sizes may change. Opting into
     guarded counted aggregation permits rounding changes on future batches.
     """
@@ -335,7 +382,7 @@ def calibrate(net, sample, memory_budget_bytes=None, repeats=3, *, guard_samples
             counts = torch.tensor([bin(i).count("1") for i in range(256)],
                                   device=x.device, dtype=torch.uint8)
             try:
-                profiles = _profile_add(probe, x, counts, alternative)
+                profiles = _profile_examples(probe, x, guards, counts, alternative, verify=exact)
             except torch.cuda.OutOfMemoryError:
                 # Profiling holds references to several layer inputs. A
                 # normal replay plan may still fit without this extra work.

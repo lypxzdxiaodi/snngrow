@@ -100,8 +100,9 @@ struct Sums {
 };
 
 template <int Span, bool Long, bool Affine = true, bool Stats = false>
-__device__ __forceinline__ Sums replay_one(const Replay& p, int64_t i, float k, float a, float b) {
-    Sums sums{};
+__device__ __forceinline__ Sums replay_one(const Replay& p, int64_t i, float k, float a, float b,
+                                           float previous_dk = 0.f) {
+    Sums sums{0.f, 0.f, previous_dk};
     const float initial = p.state ? p.state[i] : p.rest;
     float state_grad = p.dv ? p.dv[i] : 0.f;
     const int64_t last = Long ? (p.steps - 1) / Span * Span : 0;
@@ -209,25 +210,15 @@ __global__ void replay(Replay p) {
 // and two gradient workspaces. Only PLIF has a shared scalar derivative.
 template <int Span, bool Long, bool Stats = false>
 __global__ void replay_normalized(Replay p) {
-    __shared__ float partial[max_threads / 32];
-    const int tid = threadIdx.x;
     const float k = p.w ? sigmoid(*p.w) : 0.f;
-    for (int64_t tile = blockIdx.x; tile < p.tiles; tile += gridDim.x) {
-        const int64_t i = tile * blockDim.x + tid;
-        float dk = i < p.frame ? replay_one<Span, Long, false, Stats>(p, i, k, 1.f, 0.f).k : 0.f;
-        if (!p.w) continue;
-        #pragma unroll
-        for (int d = 16; d; d /= 2) dk += __shfl_down_sync(0xffffffffu, dk, d);
-        if (tid % 32 == 0) partial[tid / 32] = dk;
-        __syncthreads();
-        if (tid == 0) {
-            float total = partial[0];
-            #pragma unroll
-            for (int j = 1; j < max_threads / 32; ++j) total += partial[j];
-            p.weight_grad[tile] = total * (1.f - k) * k;
-        }
-        __syncthreads();
+    float dk = 0.f;
+    // Preserve the temporal kernel's thread-local reduction order even
+    // when there are more spatial tiles than blocks in the capped grid.
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < p.frame; i += int64_t(gridDim.x) * blockDim.x) {
+        dk = replay_one<Span, Long, false, Stats>(p, i, k, 1.f, 0.f, dk).k;
     }
+    if (p.w) snngrow_temporal::finish_decay_grad(dk, k, p.weight_grad);
 }
 
 at::Tensor operand(const at::Tensor& x, const std::optional<at::Tensor>& y,
@@ -291,19 +282,20 @@ static std::vector<at::Tensor> replay_backward_impl(
     auto dz = at::empty_like(x);
     auto dp = state ? at::empty(sizes, x.options()) : at::empty({0}, x.options());
     const auto per_channel = frame / channels;
-    const int threads = !normalized && per_channel <= 32 ? 32 : max_threads;
+    const int threads = normalized && w ? snngrow_temporal::bptt_threads
+                                         : (!normalized && per_channel <= 32 ? 32 : max_threads);
     const int64_t groups = per_channel ? (per_channel - 1) / threads + 1 : 0;
     const int64_t tiles = normalized ? (frame ? (frame - 1) / threads + 1 : 0) : groups * channels;
     auto da = normalized ? at::Tensor() : at::empty({groups, channels}, x.options());
     auto db = normalized ? at::Tensor() : at::empty_like(da);
-    auto dw = at::empty({w ? tiles : 0}, x.options());
+    const int grid = std::min<int64_t>(tiles, 65535);
+    auto dw = at::empty({w ? (normalized ? grid : tiles) : 0}, x.options());
     if (frame) {
         Replay p{ptr(x), ptr(initial), ptr(weight), ptr(a), ptr(b), ptr(spike_grad), ptr(state_grad),
                  skip.defined() ? skip.data_ptr<uint8_t>() : nullptr,
                  ptr(dz), ptr(dp), ptr(dw), ptr(da), ptr(db), steps, frame, channels,
                  per_channel / x.size(1), tiles, float(threshold), rest, float(alpha),
                  reset.has_value(), decay, detach};
-        const int grid = std::min<int64_t>(p.tiles, 65535);
         const auto stream = c10::cuda::getCurrentCUDAStream();
         if (!recipe.empty()) {
             const auto m = operand(x, recipe[0], {channels}), r = operand(x, recipe[1], {channels});

@@ -34,11 +34,19 @@ def case(args, batch, spec, baseline=None):
     model = PackedConv2d(ci, co, k, stride=stride, padding=k // 2,
                          device="cuda", bias=False, backend="cuda")
     inputs, dense = [], torch.zeros(batch, ci, side, side, device="cuda")
+    shared = None
     for _ in range(terms):
+        # Consume the same random draws for matched independent and
+        # coincident runs. Pack each term separately in both cases.
         x = torch.rand_like(dense) < args.rate
+        if args.coincident:
+            if shared is None:
+                shared = x
+            x = shared
         inputs.append(PackedSpikes.from_bool(x))
         dense.add_(x)
         del x
+    del shared
 
     dw = args.operation == "dw"
     payloads = [x._data for x in inputs]
@@ -139,6 +147,8 @@ def main():
     parser.add_argument("--wide-only", action="store_true",
                         help="only test the two 32x32 multi-stream spatial convolutions")
     parser.add_argument("--rate", type=float, default=.2)
+    parser.add_argument("--coincident", action="store_true",
+                        help="repeat the same spike mask across all residual streams")
     parser.add_argument("--seed", type=int, default=9121)
     parser.add_argument("--inner", type=int, default=3)
     parser.add_argument("--repeats", type=int, default=9)
@@ -171,7 +181,7 @@ def main():
         specs = [(args.many_side, ci, ci * stride, n, 3, stride)
                  for stride in (1, 2) for n in (3, 4, 6, 8)]
     runs = [case(args, b, spec, baseline) for b in args.batches for spec in specs]
-    report = dict(batch="T*N", rate=args.rate, seed=args.seed, dtype="FP32", tf32=False,
+    report = dict(batch="T*N", rate=args.rate, coincident=args.coincident, seed=args.seed, dtype="FP32", tf32=False,
                   operation=args.operation, ordered=args.ordered, timing="interleaved with prepared operands",
                   native_pair=bool(baseline), counted=args.counted, baseline_counted=args.baseline_counted,
                   baseline_ordered=args.baseline_ordered, repeats=args.repeats, inner=args.inner, runs=runs)

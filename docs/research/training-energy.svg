@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 680" width="1100" height="680" role="img" aria-labelledby="title desc">
+<title id="title">One complete fine-tuning epoch per backend</title><desc id="desc">Eager    /    FP32    /    4 steps    /    batch 64    /    45,000 train + 5,000 validation    /    SJ = SpikingJelly</desc>
+<rect width="1100" height="680" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">One complete fine-tuning epoch per backend</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">Eager    /    FP32    /    4 steps    /    batch 64    /    45,000 train + 5,000 validation    /    SJ = SpikingJelly</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Backend</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Active train  ·  img/s  ↑</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Backward  ·  img/s  ↑</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Epoch  ·  kJ  ↓</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-10    /    SEW-ResNet18 ADD IF</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">RTX 3090   /   target duty 42%</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="182" width="117.98" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">731</text>
+<rect x="531" y="182" width="103.98" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1264</text>
+<rect x="803" y="182" width="164.26" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">28.27</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SJ torch</text>
+<rect x="267" y="222" width="114.07" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">707</text>
+<rect x="531" y="222" width="97.51" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1185</text>
+<rect x="803" y="222" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">30.46</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SJ CuPy</text>
+<rect x="267" y="262" width="153.40" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">951</text>
+<rect x="531" y="262" width="154.74" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1881</text>
+<rect x="803" y="262" width="161.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">27.71</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow saved</text>
+<rect x="267" y="302" width="150.74" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">934</text>
+<rect x="531" y="302" width="128.20" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1558</text>
+<rect x="803" y="302" width="159.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">27.36</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-100    /    Spiking ResNet18 PLIF</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">RTX 4090   /   target duty 55%</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="396" width="129.65" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">804</text>
+<rect x="531" y="396" width="124.54" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1514</text>
+<rect x="803" y="396" width="165.46" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">28.47</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SJ torch</text>
+<rect x="267" y="436" width="108.21" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">671</text>
+<rect x="531" y="436" width="101.87" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1238</text>
+<rect x="803" y="436" width="175.99" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">30.29</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SJ CuPy</text>
+<rect x="267" y="476" width="140.02" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">868</text>
+<rect x="531" y="476" width="147.74" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1796</text>
+<rect x="803" y="476" width="147.71" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">25.42</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow saved</text>
+<rect x="267" y="516" width="171.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1060</text>
+<rect x="531" y="516" width="179.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2175</text>
+<rect x="803" y="516" width="107.04" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">18.42</text>
+<rect x="28" y="545" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="570" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow replay</text>
+<rect x="267" y="556" width="159.92" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">991</text>
+<rect x="531" y="556" width="156.92" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1907</text>
+<rect x="803" y="556" width="113.72" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">19.57</text>
+<text x="35" y="616" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Active training includes the input pipeline and SGD. Backward uses CUDA Events. Energy includes validation and pacing.</text>
+<text x="35" y="641" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Each model starts at the same checkpoint within its dataset. Compare rows within a dataset. One run per row.</text>
+</g></svg>

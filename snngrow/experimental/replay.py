@@ -101,24 +101,10 @@ class _Replay(torch.autograd.Function):
                 norm, mu, inv, reserve, impl = torch.ops.aten._batch_norm_impl_index(
                     flat, gamma, beta, rm, rv, True, 0., eps, cudnn)
                 norm = norm.reshape_as(current)
-                if ctx.geometry is None and w is not None:
-                    # PLIF's saved-activation path reduces dW in 256-thread
-                    # tiles. The smaller replay tiles can change its low
-                    # bits. Regenerate the trajectory in transient storage
-                    # and use the original BPTT kernel and reduction tree.
-                    args = norm, initial, w, None, None, *ctx.config[:3], True, True
-                    if identity is None:
-                        bits, last, voltage, slope = ext.temporal_forward_cuda(*args)
-                    else:
-                        bits, last, voltage, slope = ext.temporal_skip_forward_cuda(*args, identity)
-                    del args, bits, last
-                    dy, di, dw, _, _ = ext.temporal_backward_cuda(
-                        voltage, slope, w, None, None, ds, dv, *ctx.config,
-                        True, need[4], need[5], False, False)
-                    del voltage, slope
-                else:
-                    dy, di, dw = ext.replay_normalized_cuda(
-                        norm, initial, w, ds, dv, *ctx.config, identity)
+                # Native-BN replay uses the same PLIF reduction as saved
+                # BPTT, so a cached current needs no transient trajectories.
+                dy, di, dw = ext.replay_normalized_cuda(
+                    norm, initial, w, ds, dv, *ctx.config, identity)
                 del norm
             if gamma is None:
                 # Without an affine weight PyTorch uses native BN. Asking

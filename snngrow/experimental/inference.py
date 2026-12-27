@@ -12,7 +12,7 @@ from .conv import PackedConv2d
 from .neurons import PackedPLIFCell
 from .packed import PackedSpikes
 from .resnet import PackedBasicBlock, PackedResNet, _IdentityInput
-from .schedule import _precision, _profile_add, apply_schedule
+from .schedule import _precision, _profile_examples, apply_schedule
 from .terms import sum_current
 
 
@@ -139,8 +139,9 @@ class PackedInference:
     Supply out= to reuse caller-owned contiguous [N, classes] storage.
 
     tune_add=True profiles eligible two- and three-stream SEW-ADD layers
-    once, before graph capture, on the example spikes. Only an ordered
-    kernel with bitwise-identical currents and >3% lower median latency
+    before graph capture. Optional guard_samples are matching packed batches.
+    Profile each one and reject regressions on high-overlap inputs. Only an ordered
+    kernel with bitwise-identical currents and >3% lower mean of median timings
     can replace automatic dispatch. Explicit backends and existing plans
     take priority. Inspect add_profile for the per-layer measurements.
     This is a latency heuristic, not an energy guarantee.
@@ -154,12 +155,20 @@ class PackedInference:
 
     @torch.inference_mode(False)
     @torch.no_grad()
-    def __init__(self, model, example, *, graph=True, fuse=True, compact=True, tune_add=False):
+    def __init__(self, model, example, *, graph=True, fuse=True, compact=True, tune_add=False,
+                 guard_samples=()):
         if not isinstance(model, PackedResNet):
             raise TypeError("expected PackedResNet")
         if any(m.training for m in model.modules()):
             raise ValueError("call eval() on the complete network before preparing inference")
         _check_input(example)
+        guards = tuple(guard_samples)
+        if guards and not tune_add:
+            raise ValueError('guard_samples require tune_add=True')
+        for sample in guards:
+            _check_input(sample)
+            if sample.shape != example.shape or sample.device != example.device:
+                raise ValueError('guard_samples must match example shape and device')
         if example.shape[2] != model.in_channels:
             raise ValueError("input channels do not match the network")
         if any(type(v) is not bool for v in (graph, fuse, compact, tune_add)):
@@ -197,7 +206,8 @@ class PackedInference:
                     and key not in self.model._plans):
                 counts = torch.tensor([bin(i).count("1") for i in range(256)],
                                       device=self.device, dtype=torch.uint8)
-                self.add_profile = _profile_add(self.model, example, counts, "ordered", verify=True)
+                self.add_profile = _profile_examples(self.model, example, guards, counts,
+                                                     "ordered", verify=True)
                 for name, row in self.add_profile.items():
                     if row["use_alternative"]:
                         self.model.get_submodule(name).add_backend = "ordered"

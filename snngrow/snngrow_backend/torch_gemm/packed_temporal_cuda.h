@@ -29,6 +29,28 @@ std::vector<at::Tensor> temporal_backward_cuda(
 #ifdef __CUDACC__
 namespace snngrow_temporal {
 
+// Saved-state BPTT and native-BN replay must reduce the shared PLIF
+// parameter in the same order, including tails and grid-stride iterations.
+constexpr int bptt_threads = 256;
+
+__device__ __forceinline__ float warp_sum(float x) {
+    #pragma unroll
+    for (int d = 16; d > 0; d /= 2) x += __shfl_down_sync(0xffffffffu, x, d);
+    return x;
+}
+
+__device__ __forceinline__ void finish_decay_grad(float dk, float k, float* dw) {
+    __shared__ float sums[bptt_threads / 32];
+    const int tid = threadIdx.x;
+    dk = warp_sum(dk);
+    if (tid % 32 == 0) sums[tid / 32] = dk;
+    __syncthreads();
+    if (tid < 32) {
+        dk = warp_sum(tid < bptt_threads / 32 ? sums[tid] : 0.f);
+        if (tid == 0) dw[blockIdx.x] = dk * (1.f - k) * k;
+    }
+}
+
 inline at::Tensor identity_bytes(const at::Tensor& x, const at::Tensor* identity) {
     if (!identity) return {};
     TORCH_CHECK(identity->device() == x.device() && identity->layout() == at::kStrided &&

@@ -11,6 +11,7 @@ import torch
 
 from snngrow.experimental import PackedResNet, PackedSpikes
 from . import cifar
+from .registry import _custom
 
 
 class _Parser(argparse.ArgumentParser):
@@ -63,6 +64,12 @@ def _preserve_rng(device):
 
 
 def _architecture(model):
+    if _custom(model._cifar_options["model"]):
+        # User modules can maintain counters and other nonstructural fields.
+        modules = tuple((k, type(m)) for k, m in model.named_modules())
+        layout = tuple((k, tuple(t.shape), t.dtype, t.device, t.requires_grad)
+                       for k, t in (*model.named_parameters(), *model.named_buffers()))
+        return modules, layout
     # A v1 checkpoint can reconstruct the factory architecture and weights,
     # but not arbitrary module replacements, neuron settings or tied tensors.
     # Per-block dispatch options are mutable during automatic scheduling.
@@ -97,11 +104,12 @@ def _factory_model(args, saved=None):
 
 
 def _check_model(model):
-    if type(model) is not PackedResNet or not hasattr(model, "_cifar_structure"):
+    if not isinstance(model, torch.nn.Module) or not hasattr(model, "_cifar_structure"):
         raise TypeError("pass the model name or an instance from create_model or load_model")
     if _architecture(model) != model._cifar_structure:
         raise ValueError("model architecture, dtype or device changed since creation")
-    if model.fc.weight.is_cuda and model.fc.weight.device.index != torch.cuda.current_device():
+    param = next(model.parameters())
+    if param.is_cuda and param.device.index != torch.cuda.current_device():
         raise ValueError("select the model's CUDA device before using Trainer")
 
 
@@ -113,7 +121,8 @@ def _preserve_mode(model, *, training=False):
         yield
         return
     modes = [(m, m.training) for m in model.modules()]
-    if not training:
+    keep_dispatch = not training and isinstance(model, PackedResNet)
+    if keep_dispatch:
         active = model._active_schedule
         settings = [(m, name, getattr(m, name)) for m, _ in modes
                     for name in ("memory_efficient", "add_backend") if hasattr(m, name)]
@@ -122,7 +131,7 @@ def _preserve_mode(model, *, training=False):
     finally:
         for m, flag in modes:
             m.training = flag
-        if not training:
+        if keep_dispatch:
             model._active_schedule = active
             for m, name, value in settings:
                 setattr(m, name, value)
@@ -131,7 +140,11 @@ def _preserve_mode(model, *, training=False):
 def create_model(name="spiking_resnet18", *, dataset="cifar10", profile="full", neuron="if",
                  cnf="ADD", bn_mode="fused", memory_efficient="auto", add_backend="auto",
                  device="cpu"):
-    """Build a packed CIFAR classifier. The dataset selects 10 or 100 logits."""
+    """Build a built-in or registered packed classifier for 10 or 100 classes.
+
+    Registered factories define their own architecture. Only dataset and
+    device are passed through to select num_classes and backend.
+    """
     args, _ = _options(model=name, dataset=dataset, profile=profile, neuron=neuron,
                        cnf=cnf, bn_mode=bn_mode, memory_efficient=memory_efficient,
                        add_backend=add_backend, device=device)
@@ -188,7 +201,8 @@ class CIFARData:
 class Trainer:
     """Train and evaluate a packed CIFAR model using the installed package.
 
-    Pass a CIFARData object or a dataset root. model may be a CLI name or
+    Pass a CIFARData object or a dataset root. model may be a built-in or
+    locally registered name (use register_model for a custom classifier) or
     the actual classifier returned by create_model or load_model. For the
     latter, the architecture, dataset and device are inferred. Extra keyword
     arguments use CLI option names in snake_case. Use the target device
@@ -252,7 +266,8 @@ class Trainer:
             raise TypeError("on_epoch_end must be callable")
         if self.model is not None:
             _check_model(self.model)
-            if not all(p.requires_grad for p in self.model.parameters()):
+            if (not _custom(self._options["model"])
+                    and not all(p.requires_grad for p in self.model.parameters())):
                 raise ValueError("v1 training requires all model parameters to be trainable")
         args, saved = _options(**self._options, resume=resume, output=output, stop_after=stop_after)
 
@@ -336,7 +351,7 @@ class Trainer:
                     x = cifar._encode(args, batch.to(args.device, non_blocking=True), generator)
                 model.eval()
                 with torch.autocast(args.device, enabled=args.amp != "off", dtype=dtype):
-                    logits = model(x).detach()
+                    logits = cifar._forward(args, model, x).detach()
             del x, batch
             yield logits
             del logits

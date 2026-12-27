@@ -20,7 +20,9 @@ def record(calls, active, elapsed, delta_mj):
 
 def cool(board):
     time.sleep(.65)
-    for _ in range(30):
+    # Allow a warm adjacent GPU to cool slowly after a long training phase.
+    # Keep checking the same temperature and process guards twice a second.
+    for _ in range(180):
         if board.sample() <= 59:
             return
         time.sleep(.5)

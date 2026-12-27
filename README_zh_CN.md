@@ -13,11 +13,11 @@
 
 SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要回答“发放了吗”。位打包算子把八个答案装在一个字节里，卷积和线性层读到置位的脉冲才累加对应权重。训练仍使用实值膜电位、权重和替代梯度，可沿用熟悉的 PyTorch 训练流程。
 
-这个开发分支提供可直接安装的训练器、Spiking ResNet 和 SEW-ResNet。CIFAR-10 与 CIFAR-100 的三种子测试准确率分别为 **78.72%** 和 **51.24%**。在 RTX 3090 上使用同一批脉冲和权重，两套网络的推理吞吐分别为 PyTorch 参考的 **1.37 倍**和 **1.74 倍**。
+开发分支的训练器支持自定义位打包网络、Spiking ResNet 和 SEW-ResNet。CIFAR-10 与 CIFAR-100 的三种子测试准确率分别为 **78.72%** 和 **51.24%**。在 RTX 3090 上使用同一批脉冲和权重，两套网络的推理吞吐分别为 PyTorch 参考的 **1.37 倍**和 **1.74 倍**。
 
 ![两套网络的推理吞吐与增量峰值显存](docs/research/network-inference.svg)
 
-同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
+同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[自定义模型](#custom) · [整轮训练能耗](#epoch) · [RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
 <a id="start"></a>
 
@@ -98,6 +98,45 @@ python -m tools.compare_cifar --resume runs/c10/best.pt --test --batch-size 32 \
 
 </details>
 
+<a id="custom"></a>
+
+### 注册自己的脉冲分类器
+
+`@register_model` 将可信构造函数注册到当前 Python 进程。构造函数按关键字接收 `num_classes` 和 `backend`。模型接收 `[T,N,3,H,W]` 的 `PackedSpikes`，返回 `[N,类别数]` 的浮点 logits。下面的网络只在全局池化后使用实值分类头。
+
+
+```python
+from torch import nn
+from snngrow.experimental import (
+    PackedConv2d, PackedConvBNNeuron, PackedIFCell, PackedGlobalAvgPool2d
+)
+from snngrow.training import CIFARData, Trainer, register_model
+
+
+@register_model("my_snn_v1")
+class MySNN(nn.Module):
+    def __init__(self, *, num_classes, backend):
+        super().__init__()
+        self.block = PackedConvBNNeuron(
+            PackedConv2d(3, 8, 3, stride=2, padding=1, bias=False, backend=backend),
+            nn.BatchNorm2d(8), PackedIFCell(backend=backend))
+        self.pool = PackedGlobalAvgPool2d(keepdim=False, backend=backend)
+        self.head = nn.Linear(8, num_classes)
+
+    def forward(self, spikes):
+        hidden, _ = self.block(spikes)
+        return self.head(self.pool(hidden).mean(0))
+
+
+data = CIFARData(fake=True, val_size=8, steps=2, batch_size=2, device="cuda")
+run = Trainer(model="my_snn_v1", data=data, epochs=2, max_train_batches=2)
+run.fit(stop_after=1)
+run.fit(resume=run.output / "last.pt")
+print(run.evaluate()["eval"]["top1"])
+```
+
+用 `snngrow.training.list_models()` 查看已注册的名称。跨进程恢复前须重新注册同名构造函数。检查点保存张量和训练状态，恢复时检查结构与参数顺序。需要跨步保存状态的模块可定义 `reset_sequence()`，训练器会在每批之前调用。自定义模型支持 eager 训练与混合精度，ResNet 专用图捕获和校准暂未开放。
+
 <a id="results"></a>
 
 ## 性能与能耗
@@ -138,6 +177,44 @@ python -m tools.compare_cifar --resume runs/c10/best.pt --test --batch-size 32 \
 
 </details>
 
+<a id="epoch"></a>
+
+### 从第一批训练到整轮验证
+
+![逐后端整轮能耗、训练和反向吞吐](docs/research/training-energy.svg)
+
+**CIFAR-100 · RTX 4090**　保存激活的 SNNGrow 每轮消耗 **18.42 kJ**，PyTorch 为 28.47 kJ，SpikingJelly torch 和 CuPy 为 30.29 与 25.42 kJ。选择卷积重算后，训练峰值从 1,875 降至 **721 MiB**，每轮能耗升至 19.57 kJ，反向吞吐从 2,175 降至 1,907 张/秒。两条位打包路径的验证 top-1 均为 50.34%。
+
+**CIFAR-10 · RTX 3090**　保存激活的 SNNGrow 为 **27.36 kJ/轮**，PyTorch 为 28.27 kJ/轮。本次记录的整轮节能幅度为 3.2%，两者反向吞吐分别为 1558 和 1264 张/秒。SpikingJelly CuPy 反向最快（1,881 张/秒）。它在训练阶段消耗 26.29 kJ，低于位打包的 26.53 kJ。计入验证后，CuPy 为 27.71 kJ，和位打包的差距仅 0.34 kJ。每个数据集的所有后端在同一张卡上测试。排除了因温度或并发进程检查而中止的测量。请在同一数据集内比较。
+
+<details>
+<summary>训练协议、能耗边界和复现命令</summary>
+
+每行是一轮完整的微调和验证。按数据集分别从种子 2026 的第 95 和 99 轮检查点出发，重建 SGD，学习率 0.001，动量 0.9，权重衰减 0.0005。训练 45,000 张，共 704 次更新，含最后 8 张的尾批，再验证 5,000 张。各后端的脉冲载荷和标签哈希一致。各自独立更新，原生后端的参数可能逐步分歧。各行各跑一次，不能从这里推算 100 轮的总能耗。
+
+每格依次为包含限载等待的训练吞吐（张/秒）、训练峰值（MiB）和轮末验证 top-1（%）。验证集仅用于比较本轮输出，完整测试集结果见上文。
+
+| 后端 | CIFAR-10 · RTX 3090 | CIFAR-100 · RTX 4090 |
+|---|---:|---:|
+| PyTorch | 306 / 2829 / 79.16 | 422 / 3200 / 50.08 |
+| SJ torch | 296 / 3279 / 78.84 | 368 / 3600 / 51.00 |
+| SJ CuPy | 398 / 2966 / 78.76 | 455 / 3197 / 49.92 |
+| SNNGrow 保存 | 391 / 1398 / 78.80 | 580 / 1875 / 50.34 |
+| SNNGrow 重算 | — | 543 / 721 / 50.34 |
+
+- 训练与验证使用 eager、FP32、T=4、N=64，关闭 TF32。训练吞吐含数据迭代和增强、主机传输、速率编码、输入校验、参考后端解包、前向、交叉熵、反向、SGD、同步及指标计算，扣除主动降温。反向一列只计 CUDA Event 包围的 `loss.backward()`。
+- 能耗为训练与验证两个阶段的 NVML 整卡累计能量差之和，含静态功耗与阶段内降温，不含模型准备、热身、阶段间休息和文件写入。训练实际运行占比分别为 41.9–41.9% 和 52.4–54.8%，图中各测量的最高采样温度 73°C。显存取 PyTorch 分配器的训练峰值，CuPy 独立分配另计。
+- 下面命令以 CIFAR-100 为例。CIFAR-10 改用对应检查点、`--add-backend ordered --duty .42`，去掉 `replay`。运行前确认 CUDA 和 NVML 编号指向同一块空闲设备。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 0 \
+  --resume runs/c100/best.pt --data ./data --batch-size 64 --bn-mode torch \
+  --add-backend auto --epochs 1 --duty .55 --lr .001 --output epoch.json \
+  --methods torch sj_torch sj_cupy saved replay
+```
+
+</details>
+
 <a id="power"></a>
 
 ### 固定形状推理的吞吐与每张能耗
@@ -169,9 +246,28 @@ logits = runner(batch)
 print(runner.add_profile)
 ```
 
-只在 `auto` 且没有既定方案时比较双路和三路 ADD。候选在样例上的电流须逐位相同且延迟中位数降低超过 3%。选路只执行一次，优化目标是延迟。发放模式变化时可用新样例重新准备。
+可在 `tune_add=True` 时传入 `guard_samples=[low, high]`，让同形状的多个打包样本参与校准。`runner.add_profile` 会记录每层有两路以上同时发放的位置占比。候选须在所有样本上保持电流逐位相同，延迟中位数的平均值降低超过 3%，最大重叠样本的回退不超过 3%，其他样本不超过 10%。训练时 `model.calibrate_(example, guard_samples=[low, high], numeric_policy="exact")` 也采用此规则。仅在 `auto` 且没有预设推理方案时选路，重放时不测密度。
+
+一次 CIFAR-10 对照以三批各 32 张校准，另用 256 张验证，预测 logits 与默认图一致。默认图、单批选路和三批选路分别为 7,939、8,909 和 8,893 张/秒。额外样本用于排除回退，本次没有进一步提速。
 
 </details>
+
+### 两路或三路完全重合时可以省掉什么？
+
+![独立与完全重合位流的双路、三路卷积延迟](docs/research/coincident-latency.svg)
+
+同一块中的位流逐位相同时，可以共用一次门控判断。P9.16 把异或结果的集体判断并入 CUDA 块内同步，保留每路单独的 FP32 加法。只要有一位不同，就走原来的重叠掩码路径。卷积始终读取打包字节，CUTLASS 分块承载寄存器数据。cuBLAS 继续用于实值 Linear 和部分 1×1 卷积的输入梯度。
+
+发放率 80% 且掩码完全相同时，N=64 和 128 的四组延迟缩短 **8.4%–9.9%**。独立随机位流虽然有大量重叠，但几乎没有完全相同的块，额外判断使延迟增加 0.7%–1.6%。两种场景都慢于预合并输入的 cuDNN。48 组跨精度对照中新旧内核输出逐位一致。新旧配对时可传入 `--baseline` 指定用 `55ecb40` 编译、可信且 ABI 兼容的扩展，并加上 `--baseline-ordered`。下列命令去掉 `--coincident` 即可复测独立位流。
+
+```bash
+python -m pytest -q tests/test_ordered_add.py -k ordered_coincident_chunks
+python -m tools.benchmark_cifar_tiles --ordered --wide-only --seed 916 --coincident \
+  --batches 64 128 --rate .8 --inner 3 --repeats 19 --output coincident.json
+```
+
+<details>
+<summary>P9.15 的大批量卷积和重叠率实验</summary>
 
 ### 大批量三路卷积
 
@@ -202,6 +298,8 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --batches 128 --pairs 4 --rate .06 --output sparse.json
 ```
+
+</details>
 
 </details>
 
@@ -269,6 +367,28 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 --
 训练参数组合为 `--bn-mode torch --memory-efficient false --graph-policy sgd --compact-pool`。完整重算用 `--memory-efficient true`。`dynamic` 初始按实测成本选择，若两个连续窗口均明显变慢且剩余训练足够长，在下一轮最多复测一次。
 
 最后一轮验证前，训练器会释放不再重放的图和借用的梯度缓冲区。在两轮合成数据的 SEW-ResNet18 训练中（BF16，T=4，N=16，捕获 SGD），首次和末次验证前同步并清空空闲缓存后，分配器保留量从 466 降至 148 MiB，正好相差一个 318 MiB 的图池。此处比较验证前的常驻显存，训练峰值另计。
+
+### PLIF 重算怎样保留梯度精度？
+
+![PLIF 精确重算与原缓存、原重算的耗时和增量峰值对照](docs/research/plif-replay.svg)
+
+旧版 PLIF 保存激活与重算时对衰减参数采用不同的归约顺序。P10.15 统一为每块 256 个线程的归约树。对 CIFAR-100 的第 255–262 个验证批次做训练态对照，每种精度 128 张。FP32、FP16 和 BF16 共 24 组，重算与保存路径的**全部参数梯度逐位相同**，旧版为 0/24。测试过程中禁用了脉冲解包。
+
+T=4、N=16、64 通道、32×32 时，原缓存路径会临时重建电压和替代梯度轨迹。直接重算将这一步从 69.63 降至 **29.37 µs**，增量峰值从 48.02 降至 **16.02 MiB**。原先允许归约舍入差异的普通重算为 24.47 µs。图中仅测 BN 后电流到神经元反向这一步。
+
+<details>
+<summary>区分 SNNGrow 自身一致性、CuPy 重复性和跨后端误差</summary>
+
+在另 8 批 CIFAR-100 数据上，SpikingJelly CuPy 对齐参考的 PLIF 梯度重复两次，使用原子累加时 0/24 组逐位相同。诊断适配器先写出每块的部分和再统一归约，24/24 组逐位相同。对齐参考与位打包网络之间的约 8.56 亿个阈值判断位置未出现翻转，最大整网梯度相对 L2 误差为 6.60×10⁻⁷。此适配器只用于诊断，原生后端仍可能分歧。BF16 对照沿用 FP32 神经元。
+
+```bash
+python -m pytest -q tests/test_replay_cuda.py -k plif_native_bn_replay_exact_vjp
+python -m tools.compare_cifar_thresholds --resume runs/c100/best.pt --data ./data \
+  --bn-mode torch --add-backend auto --batch-size 16 --amp fp16 --skip 246 \
+  --max-eval-batches 254 --repeat-plif --require-aligned 1e-5 --output plif.json
+```
+
+</details>
 
 ### 为什么前向相同，梯度仍可能不同？
 
@@ -372,6 +492,10 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P12.3** · 注册自定义分类器，支持混合精度、续训和预测。
+- **P11.12** · 增加完整训练轮次与验证的整卡能耗，单独统计反向和 SGD。
+- **P10.15** · 统一 PLIF 的梯度归约，增加 SpikingJelly CuPy 固定顺序诊断。
+- **P9.16** · 完全重合的位流共享门控，校准同时考虑多个批次的重叠程度。
 - **P12.2** · 支持模型实例、轮末回调、原地续训、在线评估和流式预测。
 - **P11.11** · 末轮验证前释放训练图。推理支持按样例选路，并提供与 PyTorch 图同口径的能耗测试。
 - **P10.14** · 将卷积布局、BN 精度、权重梯度舍入和神经元乘加拆开验证。最终扩展另测批次 245–246 的六组对照，约 4.50 亿个阈值位置无翻转，最大相对梯度误差 6.87×10⁻⁷。
@@ -382,7 +506,7 @@ with torch.no_grad():
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
 
-在 RTX 4090 上，源码和独立安装的 CUDA wheel 各通过 **2,214 项测试**。CPU wheel 通过 563 项，跳过 1,502 项。复现时使用 `python -m pytest -q tests`。阈值诊断可通过 `python -m tools.compare_cifar_thresholds --help` 查看选项。
+在 RTX 3090 上（Python 3.9、PyTorch 2.7.1+cu118、CUDA Toolkit 11.7），源码和独立安装的 CUDA wheel 各通过 **2,263 项测试**。RTX 4090 另做了卷积、PLIF、训练器专项测试和整轮训练。CPU wheel 通过 586 项，跳过 1,528 项。复现时使用 `python -m pytest -q tests`。阈值诊断可通过 `python -m tools.compare_cifar_thresholds --help` 查看选项。
 
 <a id="cite"></a>
 

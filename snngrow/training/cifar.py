@@ -30,9 +30,11 @@ from torch.utils.data import DataLoader, Subset
 from snngrow.experimental import PackedResNet, PackedTrainingGraph, calibrate_training_graph
 from snngrow.experimental.encoding import encode_rate, encode_latency
 from snngrow.experimental.training_schedule import _ExecutionMonitor
+from .registry import (_DEPTH, _build_custom, _custom, _custom_config, _custom_forward,
+                       _custom_state, _load_custom, list_models)
 
 
-_DEPTH = {"18": (2, 2, 2, 2), "34": (3, 4, 6, 3)}
+_CUSTOM_FORMAT = "snngrow-cifar-custom-v1"
 _WIDTH = {"full": (64, 128, 256, 512), "small": (16, 32, 64, 128), "tiny": (4, 8)}
 _CONFIG = ("dataset", "fake", "model", "profile", "neuron", "cnf", "steps", "bn_mode", "encoding",
            "batch_size", "epochs", "lr", "momentum", "weight_decay", "amp",
@@ -54,8 +56,7 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     source = p.add_mutually_exclusive_group()
     source.add_argument("--download", action="store_true", help="allow torchvision to download CIFAR")
     source.add_argument("--fake", action="store_true", help="synthetic images for smoke tests only")
-    p.add_argument("--model", choices=[f"{family}_resnet{depth}" for family in ("spiking", "sew")
-                                       for depth in _DEPTH], default="spiking_resnet18")
+    p.add_argument("--model", choices=list_models(), default="spiking_resnet18")
     p.add_argument("--cnf", choices=("ADD", "AND", "IAND", "OR"), default="ADD", help="SEW residual")
     p.add_argument("--neuron", choices=("if", "plif"), default="if")
     p.add_argument("--profile", choices=_WIDTH, default="full",
@@ -101,8 +102,13 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     saved = None
     if initial.resume:
         saved = torch.load(initial.resume, map_location="cpu", weights_only=True)
-        if saved.get("format") != "snngrow-cifar-v1":
+        if saved.get("format") not in ("snngrow-cifar-v1", _CUSTOM_FORMAT):
             p.error("expected an SNNGrow CIFAR checkpoint")
+        name = saved["config"]["model"]
+        if saved["format"] == _CUSTOM_FORMAT and not _custom(name):
+            p.error(f"call register_model for {name!r} before loading the checkpoint")
+        if name not in list_models() or _custom(name) != (saved["format"] == _CUSTOM_FORMAT):
+            p.error("checkpoint model does not match its format")
         p.set_defaults(**{key: saved["config"].get(key, p.get_default(key)) for key in _CONFIG})
         p.set_defaults(data=Path(saved["config"]["data"]))
         if ("numeric_policy" not in saved["config"] and saved.get("calibration")
@@ -122,6 +128,12 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
         a.graph_policy = "eager"
     a.training_graph = a.graph_policy != "eager"
     a.calibrate = a.calibrate or a.memory_budget_mib is not None
+    if _custom(a.model):
+        if a.training_graph or a.calibrate or a.compact_pool or a.reprofile_execution:
+            p.error("registered models use eager execution without ResNet calibration")
+        if (a.profile, a.neuron, a.cnf, a.bn_mode, a.memory_efficient, a.add_backend,
+                a.numeric_policy) != ("full", "if", "ADD", "fused", "auto", "auto", "exact"):
+            p.error("set registered model architecture in the factory, not via ResNet options")
     if a.eval_only and saved is None:
         p.error("--eval-only requires --resume")
     if a.training_graph and (a.device != "cuda" or a.amp == "fp16"):
@@ -169,16 +181,27 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     return a, saved
 
 
+def _classes(a):
+    return 10 if a.dataset == "cifar10" else 100
+
+
 def _model_config(a):
+    if _custom(a.model):
+        raise ValueError("this comparison requires a built-in ResNet")
     return dict(layers=(1, 1) if a.profile == "tiny" else _DEPTH[a.model[-2:]],
                 widths=_WIDTH[a.profile], in_channels=3, small_stem=True,
-                num_classes=10 if a.dataset == "cifar10" else 100, neuron=a.neuron,
+                num_classes=_classes(a), neuron=a.neuron,
                 sew=a.cnf if a.model.startswith("sew") else None,
                 memory_efficient={"auto": "auto", "true": True, "false": False}[a.memory_efficient],
                 add_backend=a.add_backend, bn_mode=a.bn_mode)
 
 
 def _build_model(a, saved=None):
+    if _custom(a.model):
+        model = _build_custom(a.model, _classes(a), a.device)
+        if saved is not None:
+            _load_custom(model, _classes(a), saved)
+        return model
     model_config = _model_config(a)
     model = PackedResNet(**model_config, backend="cuda" if a.device == "cuda" else "reference").to(a.device)
     if saved is not None:
@@ -190,6 +213,10 @@ def _build_model(a, saved=None):
             except ValueError:
                 warnings.warn("Checkpoint schedule does not match. Using local model settings.")
     return model
+
+
+def _forward(a, model, x):
+    return _custom_forward(model, x, _classes(a)) if _custom(a.model) else model(x)
 
 
 def _eval_rng(a, *, loader=False):
@@ -365,7 +392,7 @@ def _epoch(a, model, loader, encoder, *, optimizer=None, scaler=None, calibrate=
                 graph_batches += 1
             else:
                 with torch.autocast(a.device, enabled=a.amp != "off", dtype=dtype):
-                    logits = model(x)
+                    logits = _forward(a, model, x)
                     loss = F.cross_entropy(logits, y)
             if not captured_step and not torch.isfinite(loss):
                 raise FloatingPointError("nonfinite CIFAR loss")
@@ -454,10 +481,11 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
     train = None if a.eval_only else _loader(a, True, shuffle)
     config = {key: getattr(a, key) for key in _CONFIG}
     config["data"] = str(a.data)
-    model_config = _model_config(a)
     attached = model is not None
     if not attached:
         model = _build_model(a, saved)
+    custom = _custom(a.model)
+    model_config = _custom_config(model, _classes(a)) if custom else _model_config(a)
     completed = getattr(model, "_cifar_epoch", 0) if a.eval_only else 0
     best = -1.
     if saved is not None:
@@ -482,8 +510,12 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
         # Accept the caller's initialized weights on a fresh run. Explicit
         # resume restores the same state as the CLI, including calibration.
         if saved is not None:
-            model.load_state_dict(saved["model"], strict=True)
-        model.clear_schedule_()
+            if custom:
+                _load_custom(model, _classes(a), saved)
+            else:
+                model.load_state_dict(saved["model"], strict=True)
+        if not custom:
+            model.clear_schedule_()
     optimizer = torch.optim.SGD(model.parameters(), lr=a.lr, momentum=a.momentum,
                                 weight_decay=a.weight_decay)
     updates = 0
@@ -567,8 +599,9 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
                 result["execution_calibration"] = training_graph.report
         if report is not None:
             result["calibration"] = report
-        state = dict(format="snngrow-cifar-v1", epoch=epoch, best_top1=best, config=config,
-                     model_config=model_config, model=model.state_dict(), calibration=calibration,
+        state = dict(format=_CUSTOM_FORMAT if custom else "snngrow-cifar-v1",
+                     epoch=epoch, best_top1=best, config=config, model_config=model_config,
+                     model=_custom_state(model) if custom else model.state_dict(), calibration=calibration,
                      optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
                      scaler=scaler.state_dict(), rng=_rng_state(a, shuffle, encoder))
         if training_graph is not None:

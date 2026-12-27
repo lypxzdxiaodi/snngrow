@@ -364,3 +364,55 @@ def test_cast_vs_matched_uses_matched_denominator():
     delta = _cast_delta(left, right)
     assert delta["max_abs_bn"] == delta["max_abs_logits"] == delta["loss_delta"] == 0
     assert delta["grad_l2"] == delta["grad_l2_by_role"]["conv"] == 1. / 3.
+
+
+def test_strict_plif_repeat_and_loss_checks():
+    from tools.compare_cifar_thresholds import _check
+
+    case = dict(flips=0, max_abs_bn=0, max_abs_logits=0, loss_delta=0, grad_l2=1e-7)
+    row = {"batch": 11, "ordered": {k: case.copy() for k in ("torch", "sj_torch", "sj_cupy")}}
+    row["ordered"]["sj_cupy"]["repeat"] = case.copy()
+    # The stock SJ atomic sum may vary. Only the fixed reduction is gated
+    # on bitwise repeatability, and both passes must meet alignment bounds.
+    row["ordered"]["sj_cupy"]["repeat_cell_grad"] = {"identical": False}
+    fixed = dict(case, repeat=case.copy(), repeat_cell_grad={"identical": True})
+    row["fixed_decay"] = {"sj_cupy": fixed}
+    _check([row], 1e-5)
+    fixed["repeat_cell_grad"]["identical"] = False
+    with pytest.raises(AssertionError, match="scalar gradients"):
+        _check([row], 1e-5)
+    fixed["repeat_cell_grad"]["identical"] = True
+    fixed["repeat"]["loss_delta"] = .001
+    with pytest.raises(AssertionError, match="fixed_decay"):
+        _check([row], 1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CuPy PLIF requires CUDA")
+def test_sj_plif_partial_reduction_is_local():
+    pytest.importorskip("cupy")
+    neuron = pytest.importorskip("spikingjelly.activation_based.neuron")
+    from tools.resnet_reference import sj_fixed_decay
+
+    cell = neuron.ParametricLIFNode(step_mode="m", backend="cupy").cuda()
+    rng = torch.Generator(device="cuda").manual_seed(421)
+    x = torch.randn(4, 3, 1027, generator=rng, device="cuda").requires_grad_()
+    ds = torch.randn(*x.shape, generator=rng, device="cuda")
+
+    def apply():
+        cell.reset()
+        y = cell(x)
+        return torch.autograd.grad(y, (x, cell.w), ds)
+
+    baseline = apply()
+    previous = cell.backward_kernel
+    with sj_fixed_decay(cell):
+        first = apply()
+        second = apply()
+    assert cell.backward_kernel is previous
+    torch.testing.assert_close(first, second, rtol=0, atol=0)
+    torch.testing.assert_close(first[0], baseline[0], rtol=0, atol=0)
+    torch.testing.assert_close(first[1], baseline[1], rtol=2e-5, atol=2e-5)
+    with pytest.raises(RuntimeError, match="injected"):
+        with sj_fixed_decay(cell):
+            raise RuntimeError("injected")
+    assert cell.backward_kernel is previous

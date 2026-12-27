@@ -329,6 +329,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             }
         }
         bool occupied = false;
+        unsigned differences = 0;
         constexpr int input_lines = (full || triple) ? Width : lines;
         for (int i = tid; i < chunk * input_lines; i += threads) {
             const int iy = K == 1 ? (row + i % lines) * S : row * S + i % lines - 1;
@@ -340,10 +341,12 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 // this preserves each FP32 rounding step in tap order.
                 const unsigned left = reinterpret_cast<const uint32_t*>(p.src[0])[src];
                 const unsigned right = reinterpret_cast<const uint32_t*>(p.src[1])[src];
+                differences |= left ^ right;
                 const unsigned either = left | right, both = left & right;
                 const int dst = (i / Width) * lines + 1 + i % Width;
                 if constexpr (triple) {
                     const unsigned third = reinterpret_cast<const uint32_t*>(p.src[2])[src];
+                    differences |= left ^ third;
                     tile[0][dst] = either | third;
                     tile[1][dst] = both | (either & third);
                     tile[2][dst] = both & third;
@@ -414,6 +417,41 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                                         #pragma unroll
                                         for (int o = 0; o < fragment; ++o)
                                             sum[j][q * fragment + o] += f[o];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+        } else if constexpr (full || triple) {
+            // Fold a tile-wide equality test into the existing barrier.
+            // No sampling: one unequal bit, even in a halo row, requires
+            // the regular overlap path. Different tiles decide separately.
+            if (!__syncthreads_or(differences != 0)) {
+                // All streams fire together. Reuse a single predicate
+                // while preserving the original FP32 additions in order.
+                constexpr int repeat = triple ? 2 : 4;
+                #pragma unroll repeat
+                for (int c = 0; c < chunk; ++c) {
+                    #pragma unroll
+                    for (int r = 0; r < K; ++r) {
+                        const unsigned bits = tile[0][c * lines + y * S + r];
+                        #pragma unroll
+                        for (int s = 0; s < K; ++s) {
+                            #pragma unroll
+                            for (int j = 0; j < Pixels; ++j) {
+                                const unsigned tap = 1u << (j * S + s);
+                                const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                #pragma unroll
+                                for (int t = 0; t < streams; ++t) {
+                                    #pragma unroll
+                                    for (int q = 0; q < packs; ++q) {
+                                        const auto f = filter[(q * chunk + c) * taps + r * K + s];
+                                        #pragma unroll
+                                        for (int o = 0; o < fragment; ++o)
+                                            if (bits & bit) sum[j][q * fragment + o] += f[o];
                                     }
                                 }
                             }
