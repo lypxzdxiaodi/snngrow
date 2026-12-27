@@ -226,6 +226,11 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     // in a CTA. Each active bit contributes one FP32 addition.
     constexpr bool full = Width == 32 && Height == 32 && K == 3 && Pixels == 4;
     static_assert(!full || (S == 1 && Max == 2 && Outputs == 8));
+    // At stride two, a pair of adjacent outputs can share selectors
+    // across two eight-filter fragments. Keep the 16-filter variant
+    // separate from the original single-pixel kernel.
+    constexpr bool triple = Width == 32 && Height == 16 && Max == 3 &&
+                            S == 2 && K == 3 && Pixels == 2 && Outputs == 16;
     // Long residual sums keep the bit planes separate. Smaller channel
     // chunks cap shared memory while two pixels reuse each filter fragment.
     constexpr bool many = Width >= 16 && K == 3 && (Max >= 4 || (Max == 3 && S == 1));
@@ -233,7 +238,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     constexpr int taps = K * K, ow = Width / S;
     // Keep four dense channels together even when the sparse-tile
     // shortcut prevents automatic unrolling of the outer loop.
-    constexpr int group = Outputs == 16 ? 4 : 1;
+    constexpr int group = triple ? 2 : (Outputs == 16 ? 4 : 1);
     constexpr int channel_unroll = many ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
     // A 1x1 projection reads only the selected rows. Overlapping 3x3
     // windows consume one shared strip instead of one patch per output.
@@ -253,13 +258,14 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     Fragment<Outputs> sum[Pixels];
     #pragma unroll
     for (int j = 0; j < Pixels; ++j) sum[j].clear();
-    if constexpr (full) {
-        // Keep a zero row at each end. The contiguous payload loads below
-        // only update the 32 interior words per channel, even across chunks.
+    if constexpr (full || triple) {
+        // Keep a zero row at the top and, for stride one, at the bottom.
+        // At stride two the final window ends on row 31.
         if (tid < chunk) {
             #pragma unroll
             for (int t = 0; t < streams; ++t) {
-                tile[t][tid * lines] = tile[t][tid * lines + lines - 1] = 0;
+                tile[t][tid * lines] = 0;
+                if constexpr (full) tile[t][tid * lines + lines - 1] = 0;
             }
         }
     }
@@ -276,20 +282,28 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             }
         }
         bool occupied = false;
-        constexpr int input_lines = full ? Width : lines;
+        constexpr int input_lines = (full || triple) ? Width : lines;
         for (int i = tid; i < chunk * input_lines; i += threads) {
             const int iy = K == 1 ? (row + i % lines) * S : row * S + i % lines - 1;
             const int offset = ((n * p.ci + base + i / lines) * p.h) + iy;
-            if constexpr (full) {
+            if constexpr (full || triple) {
                 const int src = (n * p.ci + base) * Width + i;
-                // Both streams gate the same weight. The union issues the first
-                // add and the intersection issues the second. Never scale the
-                // weight by the overlap count or change the order of taps.
+                // The planes encode at least one, two and three active
+                // terms at each bit. All terms add the same weight, so
+                // this preserves each FP32 rounding step in tap order.
                 const unsigned left = reinterpret_cast<const uint32_t*>(p.src[0])[src];
                 const unsigned right = reinterpret_cast<const uint32_t*>(p.src[1])[src];
+                const unsigned either = left | right, both = left & right;
                 const int dst = (i / Width) * lines + 1 + i % Width;
-                tile[0][dst] = left | right;
-                tile[1][dst] = left & right;
+                if constexpr (triple) {
+                    const unsigned third = reinterpret_cast<const uint32_t*>(p.src[2])[src];
+                    tile[0][dst] = either | third;
+                    tile[1][dst] = both | (either & third);
+                    tile[2][dst] = both & third;
+                } else {
+                    tile[0][dst] = either;
+                    tile[1][dst] = both;
+                }
             } else if constexpr (Width != 8) {
                 // Each stream remains an independent bit mask. All terms
                 // reuse the same widened weights, including under autocast.
@@ -326,7 +340,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 tile[0][i] = counts;
             }
         }
-        if constexpr (Outputs == 16) {
+        if constexpr (Outputs == 16 && !triple) {
             static_assert(wide && chunk * lines >= threads);
             // Sample one group of rows per thread at the existing tile
             // barrier. The vote only controls scheduling, never the value
@@ -369,11 +383,11 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             #pragma unroll
             for (int channel = 0; channel < group; ++channel) {
                 const int c = first + channel;
-                if constexpr (full) {
+                if constexpr (full || triple) {
                     // All lanes in this warp consume the same input channel.
                     // If the three rows have no overlap in any lane, only
                     // the first bit plane can contribute to this channel.
-                    const int top = c * lines + y;
+                    const int top = c * lines + y * S;
                     const unsigned overlap = tile[1][top] | tile[1][top + 1] | tile[1][top + 2];
                     if (!__any_sync(0xffffffffu, overlap != 0)) {
                         #pragma unroll
@@ -381,14 +395,17 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                             const unsigned bits = tile[0][top + r];
                             #pragma unroll
                             for (int s = 0; s < K; ++s) {
-                                const auto f = filter[c * taps + r * K + s];
                                 #pragma unroll
-                                for (int j = 0; j < Pixels; ++j) {
-                                    const unsigned tap = 1u << (j + s);
-                                    const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                for (int q = 0; q < packs; ++q) {
+                                    const auto f = filter[(q * chunk + c) * taps + r * K + s];
                                     #pragma unroll
-                                    for (int o = 0; o < fragment; ++o)
-                                        if (bits & bit) sum[j][o] += f[o];
+                                    for (int j = 0; j < Pixels; ++j) {
+                                        const unsigned tap = 1u << (j * S + s);
+                                        const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                        #pragma unroll
+                                        for (int o = 0; o < fragment; ++o)
+                                            if (bits & bit) sum[j][q * fragment + o] += f[o];
+                                    }
                                 }
                             }
                         }
@@ -591,8 +608,14 @@ void launch(const at::Tensor& weight, at::Tensor& result, Terms p, bool alternat
     // Only change tile dimensions for the original ordered kernels.
     // Each output visits C,R,S,stream in exactly the same sequence with
     // one FP32 addition per active bit. Never cross the split-K boundary.
-    if (alternate && wide && n >= 32 && p.co % 8 == 0 && p.count == 2 &&
-        p.stride == 1 && p.filter != p.ci) {
+    if (alternate && wide && n < 32 && p.w == 32 && p.co % 8 == 0 &&
+        p.count == 2 && p.stride == 1 && p.filter != p.ci && (n * p.co) % 512 == 0) {
+        // Two half-plane CTAs per eight filters. Use complete groups of
+        // 128 CTAs here, since a partial wave can cost more than the
+        // original quarter-plane tile on short batches.
+        launch_rows<32, 2, 1, 3, 4, 16, 8>(p, w, out, n, stream);
+    } else if (alternate && wide && n >= 32 && p.co % 8 == 0 && p.count == 2 &&
+               p.stride == 1 && p.filter != p.ci) {
         if (p.w == 32) {
             // For reduced precision keep the old half-plane CTA on short
             // batches where doubling the available blocks hides latency.
@@ -602,12 +625,24 @@ void launch(const at::Tensor& weight, at::Tensor& result, Terms p, bool alternat
                 launch_rows<32, 2, 1, 3, 4, 16, 8>(p, w, out, n, stream);
         } else
             launch_rows<16, 2, 1, 3, 4, 16, 8>(p, w, out, n, stream);
+    } else if (alternate && wide && n < 32 && p.w == 32 && p.co % 8 == 0 &&
+               p.count == 3 && p.stride == 2 && p.filter != p.ci) {
+        // Small stride-two batches previously decoded counters per tap.
+        // Split the plane between two CTAs below 256 full-plane blocks.
+        if (n * p.co < 2048)
+            launch_rows<32, 3, 2, 3, 1, 8, 8>(p, w, out, n, stream);
+        else
+            launch_rows<32, 3, 2, 3, 2, 16, 8>(p, w, out, n, stream);
     } else if (alternate && wide && n >= 32 && p.co % 8 == 0 && p.count == 3 &&
                p.stride == 2) {
         if (p.w == 32 && p.filter == p.ci)
             launch_rows<32, 3, 2, 1, 2, 16, 8>(p, w, out, n, stream);
         else if (p.w == 16 && p.filter == p.ci)
             launch_rows<16, 3, 2, 1, 1, 8, 8>(p, w, out, n, stream);
+        // A larger filter tile halves the CTA count. Keep the old
+        // tile for small grids and for incomplete filter groups.
+        else if (p.w == 32 && p.co % 16 == 0 && n * p.co >= 8192)
+            launch_rows<32, 3, 2, 3, 2, 16, 16>(p, w, out, n, stream);
         else if (p.w == 32)
             launch_rows<32, 3, 2, 3, 2, 16, 8>(p, w, out, n, stream);
         // A CTA handles eight samples and eight filters. Keep the smaller

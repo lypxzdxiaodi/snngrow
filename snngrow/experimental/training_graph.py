@@ -16,6 +16,7 @@ from ._backend import cuda_extension
 from .conv import PackedConv2d
 from .packed import PackedSpikes
 from .resnet import PackedResNet
+from .replay import _CACHE_CURRENT
 
 
 def _check_batch(x, y):
@@ -74,7 +75,8 @@ def _profile_id(key):
     runtime = (str(torch.__version__), torch.version.cuda, torch.backends.cudnn.version(),
                torch.cuda.get_device_name(), torch.cuda.get_device_capability(),
                torch.cuda.get_allocator_backend())
-    return hashlib.sha256(repr((1, runtime, key)).encode()).hexdigest()
+    # Version 2 changes which activation buffers cross layer boundaries.
+    return hashlib.sha256(repr((2, runtime, key)).encode()).hexdigest()
 
 
 def _pool_sizes(estimate, limit):
@@ -252,8 +254,11 @@ class PackedTrainingGraph:
 
     compact_pool=True measures several native allocator segment sizes at
     capture time and retains only the selected graph. This trades longer
-    setup for lower reserved memory. Replay does not recalibrate. Rebuilding
-    an equivalent graph can reuse the selected segment size in this process.
+    setup for lower reserved memory. Saved native BN blocks retain the
+    convolution result and regenerate the temporal trajectory in backward,
+    without a second convolution or running-stat update. Replay does not
+    recalibrate. An equivalent graph built in the same process can reuse
+    the selected segment size.
     Its pool_plan can also be passed to a new process as a bounded hint.
     Every capture binds fresh model and optimizer storage.
     """
@@ -320,7 +325,13 @@ class PackedTrainingGraph:
     def _compute(self):
         with torch.autocast("cuda", enabled=self.amp_dtype is not None,
                             dtype=self.amp_dtype, cache_enabled=False):
-            logits = self.model(self._x)
+            self._trajectory = dict(current_cache_layers=0, cached_current_bytes=0,
+                                    released_trajectory_bytes=0)
+            token = _CACHE_CURRENT.set(self._trajectory if self.compact_pool else None)
+            try:
+                logits = self.model(self._x)
+            finally:
+                _CACHE_CURRENT.reset(token)
             loss = F.cross_entropy(logits, self._y)
         gradients = torch.autograd.grad(loss, self._params)
         return loss.detach(), logits.detach(), gradients
@@ -513,7 +524,7 @@ class PackedTrainingGraph:
                                 fused_sgd=self.captures_optimizer,
                                 gradient_bytes=sum(g.numel() * g.element_size() for g in self._grads))
         if self.compact_pool:
-            self.reuse_stats.update(pool_seed_bytes=seed, pool_seed_source=source,
+            self.reuse_stats.update(**self._trajectory, pool_seed_bytes=seed, pool_seed_source=source,
                                     pool_trials=[[k, v] for k, v in trials.items()],
                                     pool_pruned_bytes=pruned, pool_search_us=search_us,
                                     capture_reserved_bytes=reserved, capture_records=records,

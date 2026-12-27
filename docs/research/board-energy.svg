@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 432" width="1100" height="432" role="img" aria-labelledby="title desc">
+<title id="title">Board energy per forward pass   /   80% firing rate</title><desc id="desc">RTX 4090   ·   32 × 32   ·   FP32   ·   CUDA Graph   ·   Total board energy, lower is better</desc>
+<rect width="1100" height="432" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif" fill="#132d44">
+<text x="32" y="44" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Board energy per forward pass   /   80% firing rate</text>
+<text x="32" y="74" font-weight="440" font-size="17" fill="#49627a" text-anchor="start">RTX 4090   ·   32 × 32   ·   FP32   ·   CUDA Graph   ·   Total board energy, lower is better</text>
+<rect x="35" y="97" width="20" height="14" rx="3" fill="#00806e"/>
+<text x="64" y="111" font-weight="620" font-size="16" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="197" y="97" width="20" height="14" rx="3" fill="#426489"/>
+<text x="226" y="111" font-weight="620" font-size="16" fill="#173148" text-anchor="start">cuDNN</text>
+<text x="1060" y="111" font-weight="610" font-size="17" fill="#385a77" text-anchor="end">mJ / forward</text>
+<rect x="23" y="134" width="518" height="123" rx="11" fill="#fff"/>
+<text x="42" y="164" font-weight="710" font-size="18" fill="#173148" text-anchor="start">2 streams   ·   stride 1   ·   N = 16</text>
+<text x="42" y="190" font-weight="540" font-size="15" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="123" y="176" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="176" width="304" height="17" rx="4" fill="#00806e"/>
+<text x="513" y="191" font-weight="645" font-size="17" fill="#173148" text-anchor="end">23.96</text>
+<text x="42" y="224" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="123" y="210" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="210" width="176.11" height="17" rx="4" fill="#426489"/>
+<text x="513" y="225" font-weight="645" font-size="17" fill="#173148" text-anchor="end">13.88</text>
+<rect x="559" y="134" width="518" height="123" rx="11" fill="#fff"/>
+<text x="578" y="164" font-weight="710" font-size="18" fill="#173148" text-anchor="start">3 streams   ·   stride 2   ·   N = 16</text>
+<text x="578" y="190" font-weight="540" font-size="15" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="659" y="176" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="176" width="277.61" height="17" rx="4" fill="#00806e"/>
+<text x="1049" y="191" font-weight="645" font-size="17" fill="#173148" text-anchor="end">21.88</text>
+<text x="578" y="224" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="659" y="210" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="210" width="208.84" height="17" rx="4" fill="#426489"/>
+<text x="1049" y="225" font-weight="645" font-size="17" fill="#173148" text-anchor="end">16.46</text>
+<rect x="23" y="269" width="518" height="123" rx="11" fill="#fff"/>
+<text x="42" y="299" font-weight="710" font-size="18" fill="#173148" text-anchor="start">2 streams   ·   stride 1   ·   N = 128</text>
+<text x="42" y="325" font-weight="540" font-size="15" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="123" y="311" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="311" width="304" height="17" rx="4" fill="#00806e"/>
+<text x="513" y="326" font-weight="645" font-size="17" fill="#173148" text-anchor="end">188.27</text>
+<text x="42" y="359" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="123" y="345" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="345" width="167.8" height="17" rx="4" fill="#426489"/>
+<text x="513" y="360" font-weight="645" font-size="17" fill="#173148" text-anchor="end">103.92</text>
+<rect x="559" y="269" width="518" height="123" rx="11" fill="#fff"/>
+<text x="578" y="299" font-weight="710" font-size="18" fill="#173148" text-anchor="start">3 streams   ·   stride 2   ·   N = 128</text>
+<text x="578" y="325" font-weight="540" font-size="15" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="659" y="311" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="311" width="244.48" height="17" rx="4" fill="#00806e"/>
+<text x="1049" y="326" font-weight="645" font-size="17" fill="#173148" text-anchor="end">151.41</text>
+<text x="578" y="359" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="659" y="345" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="345" width="130.95" height="17" rx="4" fill="#426489"/>
+<text x="1049" y="360" font-weight="645" font-size="17" fill="#173148" text-anchor="end">81.10</text>
+<text x="32" y="421" font-weight="450" font-size="15" fill="#587085" text-anchor="start">Scales match within each row. The dense baseline receives the pre-summed input.</text>
+</g></svg>

@@ -308,6 +308,8 @@ def calibrate_training_graph(model, optimizer, example, labels, *, amp_dtype=Non
             gc.collect()
             torch.cuda.empty_cache()
             rows, rejected, groups = _profile(*args, isolated=True)
+        if not rows and rejected:
+            raise torch.cuda.OutOfMemoryError("no training probe fit alongside the live model")
         _compare_eager(rows, expected_steps)
         chosen, fits = _select(rows, memory_budget_bytes)
         return dict(version=1, profile=profile, reused=False,
@@ -316,3 +318,58 @@ def calibrate_training_graph(model, optimizer, example, labels, *, amp_dtype=Non
                     budget_bytes=memory_budget_bytes, fits_budget=fits, chosen=chosen,
                     candidates=rows, rejected=rejected, timing_groups=groups, repeats=repeats,
                     retried_isolated=retry, calibration_us=(perf_counter_ns() - start) * .001)
+
+
+class _ExecutionMonitor:
+    """Epoch-boundary drift guard for already calibrated full-batch training.
+
+    Collect two medians after the first update. CUDA events exclude loading,
+    encoding, graph construction and evaluation. Read them only after the
+    trainer's existing epoch metrics synchronization. A sustained slowdown
+    can trigger one fresh calibration on copies per invocation. This cap
+    bounds setup cost even if the GPU remains under external contention.
+    """
+
+    def __init__(self, expected_steps):
+        self.remaining = expected_steps
+        self.completed = 0
+        self.events = []
+        self.pending = False
+        self.reprofiles = 0
+
+    def start(self):
+        self.completed += 1
+        if self.reprofiles or not 2 <= self.completed <= 17:
+            return None
+        pair = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        self.events.append(pair)
+        pair[0].record()
+        return pair[1]
+
+    def finish(self, report):
+        samples = [a.elapsed_time(b) * 1000 for a, b in self.events]
+        self.events.clear()
+        return self._decide(report, samples)
+
+    def _decide(self, report, samples):
+        self.remaining = max(0, self.remaining - self.completed)
+        self.completed = 0
+        if len(samples) != 16 or self.reprofiles or self.pending:
+            return
+        chosen = report["chosen"]
+        baseline = chosen["median_us"]
+        observed = [median(samples[:8]), median(samples[8:])]
+        drift = min(observed) - baseline
+        # The excess runtime is an upper estimate of recoverable work.
+        # Demand headroom for both the probe and a new capture. This is
+        # intentionally a heuristic, not a promise of speedup.
+        # A checkpoint rescore reports only cache lookup time. Include
+        # the measured captures and repeated updates in that case.
+        probes = sum(r["setup_us"] + (2 + report["repeats"]) * r["median_us"]
+                     for r in report["candidates"])
+        cost = max(report["calibration_us"], probes) + max(r["setup_us"] for r in report["candidates"])
+        self.pending = (drift > max(.25 * baseline, 4 * chosen["mad_us"])
+                        and self.remaining >= 128 and self.remaining * drift > 2 * cost)
+        return dict(policy=chosen["policy"], median_us=observed,
+                    baseline_us=baseline, remaining_steps=self.remaining,
+                    reprofile_next_epoch=self.pending)

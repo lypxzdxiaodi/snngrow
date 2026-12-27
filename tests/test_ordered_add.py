@@ -157,3 +157,54 @@ def test_ordered_mixed_precision_replay(ext, dtype, side, stride, terms, offset)
             graph.replay()
             expected = ext.packed_terms_cuda(*args)
             assert torch.equal(result.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("n,oc", [(64, 128), (63, 128), (65, 136)])
+def test_ordered_three_planes_replay(ext, dtype, n, oc):
+    # The second and third cases exercise the short-grid and filter tails.
+    # Every replay changes the overlap. A warp may only skip a plane when
+    # no output in the warp can see any of its active bits.
+    shape = n, 64, 32, 32
+    with torch.cuda.stream(torch.cuda.Stream()):
+        gen = torch.Generator(device="cuda").manual_seed(914)
+        w = torch.randn(oc, 64, 3, 3, device="cuda", generator=gen).to(dtype)
+        xs = [torch.zeros(n * 64 * 128, device="cuda", dtype=torch.uint8)
+              for _ in range(3)]
+        args = xs, w, shape, (2, 2), (1, 1), (1, 1), 1
+        ext.packed_ordered_cuda(*args)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            actual = ext.packed_ordered_cuda(*args)
+        for rate in (0., .82, .01, 1.):
+            for t, dst in enumerate(xs):
+                mask = torch.rand(shape, generator=gen, device="cuda") < rate
+                # All eight three-bit patterns and isolated overlap in the
+                # last input row/column of an otherwise disjoint sample.
+                mask[0].zero_()
+                mask[0, 15:17, -1, -1] = True
+                mask[1] = ((torch.arange(32, device="cuda") >> t) & 1).bool()
+                dst.copy_(ext.pack_cuda(mask).reshape_as(dst))
+            graph.replay()
+            expected = ext.packed_terms_cuda(*args)
+            assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("terms,n,oc", [
+    (2, 8, 64), (2, 9, 64), (2, 24, 64),
+    (3, 1, 16), (3, 15, 128), (3, 16, 128), (3, 31, 128),
+])
+def test_ordered_short_batch_dispatch(ext, dtype, terms, n, oc):
+    # Include incomplete CTA waves and both sides of the stride-two split.
+    shape = n, 64, 32, 32
+    stride = (terms - 1,) * 2
+    gen = torch.Generator(device="cuda").manual_seed(914)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        xs = [ext.pack_cuda(torch.rand(shape, generator=gen, device="cuda") < rate)
+              for rate in (.8, .65, .01)[:terms]]
+        w = torch.randn(oc, 64, 3, 3, generator=gen, device="cuda").to(dtype)
+        args = xs, w, shape, stride, (1, 1), (1, 1), 1
+        expected = ext.packed_terms_cuda(*args)
+        actual = ext.packed_ordered_cuda(*args)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))

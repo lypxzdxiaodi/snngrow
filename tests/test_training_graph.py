@@ -391,3 +391,75 @@ def test_cuda_sgd_rounding_and_views(momentum, decay):
             op(p, g[::2], v, rate, momentum, decay)
         with pytest.raises(RuntimeError):
             op(p, g, v, p[:2], momentum, decay)
+
+
+@gpu
+@pytest.mark.parametrize("sew,cell,mode", [
+    ("ADD", "if", "torch"), (None, "if", "stats"),
+    ("ADD", "plif", "stats"), (None, "plif", "torch")])
+@pytest.mark.parametrize("amp", [None, torch.bfloat16])
+@pytest.mark.parametrize("cudnn", [False, True])
+def test_compact_native_bn_preserves_trajectory_and_gradients(sew, cell, mode, amp, cudnn, monkeypatch):
+    from snngrow.experimental.replay import _CACHE_CURRENT
+    if amp and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unsupported")
+    torch.manual_seed(113)
+    with torch.cuda.stream(torch.cuda.Stream()), torch.backends.cudnn.flags(
+            enabled=cudnn, benchmark=False, deterministic=True, allow_tf32=False):
+        model = network(sew=sew, neuron=cell, bn_mode=mode, memory_efficient=False)
+        eager = copy.deepcopy(model)
+        opt, ref_opt = _sgd(model), _sgd(eager)
+        monkeypatch.setattr(PackedSpikes, "unpack", lambda *a: pytest.fail("dense unpack"))
+        graph = PackedTrainingGraph(model, *batch(), amp_dtype=amp, compact_pool=True, optimizer=opt)
+        assert _CACHE_CURRENT.get() is None
+        stats = graph.reuse_stats
+        assert stats["current_cache_layers"] > 0
+        factor = 2 if cell == "plif" else 1
+        assert stats["released_trajectory_bytes"] == factor * stats["cached_current_bytes"] > 0
+        for _ in range(3):
+            x, y = batch()
+            ref_opt.zero_grad(set_to_none=True)
+            with torch.autocast("cuda", enabled=amp is not None, dtype=amp, cache_enabled=False):
+                logits = eager(x)
+                loss = cross_entropy(logits, y)
+            loss.backward()
+            ref_opt.step()
+            result = graph(x, y)
+            torch.testing.assert_close(result, (loss, logits), atol=0, rtol=0)
+            for p, q in zip(model.parameters(), eager.parameters()):
+                torch.testing.assert_close(p.grad, q.grad, atol=0, rtol=0)
+            torch.testing.assert_close(model.state_dict(), eager.state_dict(), atol=0, rtol=0)
+            torch.testing.assert_close(opt.state_dict(), ref_opt.state_dict(), atol=0, rtol=0)
+
+
+@gpu
+def test_compact_current_cache_is_scoped_and_respects_custom_bn():
+    from snngrow.experimental.replay import _CACHE_CURRENT
+
+    class ShiftedBN(torch.nn.BatchNorm2d):
+        def forward(self, x):
+            return super().forward(x) + .1
+
+    model = network(sew="ADD", neuron="if", bn_mode="torch", memory_efficient=False)
+    model.stem.bn = ShiftedBN(8, device="cuda")
+    x, y = batch()
+    count = sum(isinstance(m, torch.nn.BatchNorm2d) for m in model.modules())
+    with torch.backends.cudnn.flags(enabled=True, benchmark=False, deterministic=True, allow_tf32=False):
+        graph = PackedTrainingGraph(model, x, y, compact_pool=True)
+        assert graph.reuse_stats["current_cache_layers"] == count - 1
+        eager = copy.deepcopy(model)
+        expected = _eager(eager, _sgd(eager), x, y)
+        torch.testing.assert_close(graph(x, y), expected, atol=0, rtol=0)
+        for p, q in zip(model.parameters(), eager.parameters()):
+            torch.testing.assert_close(p.grad, q.grad, atol=0, rtol=0)
+
+        def fail(*args):
+            raise RuntimeError("interrupted warmup")
+
+        handle = model.stem.register_forward_hook(fail)
+        try:
+            with pytest.raises(RuntimeError, match="interrupted warmup"):
+                PackedTrainingGraph(model, x, y, compact_pool=True)
+        finally:
+            handle.remove()
+        assert _CACHE_CURRENT.get() is None

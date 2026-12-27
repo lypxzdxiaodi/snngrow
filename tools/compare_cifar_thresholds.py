@@ -8,7 +8,12 @@ Only the dense references change layout. Set --add-backend counted to
 compare count arithmetic, or --add-backend ordered for repeated gates.
 No packed decisions are inputs to any reference. Native cuDNN and stock SJ
 settings are always measured separately. To check a particular configuration,
-add --require-aligned 1e-5. The full comparison is written even on mismatch.
+add --require-aligned 1e-5. --amp fp16|bf16 enables CUDA autocast and
+--loss-scale sets a static multiplier (default 128 for FP16, else 1).
+The ordered references follow the packed gate's mixed precision policy.
+Stock SJ CuPy cannot run BF16 neurons on some versions. Such cases are
+recorded as unsupported and a separate FP32-neuron adapter is measured.
+The full comparison is written even on mismatch.
 """
 import argparse
 from contextlib import contextmanager
@@ -42,16 +47,21 @@ def _compiler(ordered):
 
 
 @contextmanager
-def _sj_events(model, observe):
+def _sj_events(model, observe, fp32_cells):
     from spikingjelly.activation_based import neuron
     hooks = []
 
     def capture(node, inputs, out):
         observe(node, out, None)
 
+    def promote(node, inputs):
+        return (inputs[0].float(), *inputs[1:])
+
     try:
         for node in model.modules():
             if isinstance(node, neuron.BaseNode):
+                if fp32_cells:
+                    hooks.append(node.register_forward_pre_hook(promote))
                 hooks.append(node.register_forward_hook(capture))
         yield
     finally:
@@ -59,30 +69,44 @@ def _sj_events(model, observe):
             hook.remove()
 
 
-def _reference(model, name, x, labels, packed, expected, keys, *, ordered):
+def _gradients(loss, params, scale):
+    # Static scale for a single diagnostic backward. No optimizer or scaler
+    # updates and no autocast around the backward pass.
+    values = torch.autograd.grad(loss if scale == 1 else loss * scale, tuple(params.values()))
+    return {key: g if scale == 1 else g / scale for key, g in zip(params, values)}
+
+
+def _autocast(dtype):
+    return torch.autocast("cuda", dtype=dtype or torch.float16, enabled=dtype is not None)
+
+
+def _reference(model, name, x, labels, packed, expected, keys, *, ordered, dtype, scale,
+               fp32_cells=False):
     sj = name.startswith("sj_")
-    changes = {}
+    changes, event_dtypes = {}, set()
 
     @torch.no_grad()
     def observe(cell, events, level):
         key = keys[cell]
         if key in changes or events.shape != expected[key].shape:
             raise RuntimeError(f"invalid firing trace for {key}")
+        event_dtypes.add(str(events.dtype))
         changes[key] = (expected[key] != events).sum()
 
-    if sj:
-        with _sj_events(model, observe):
-            y = run(model, name, x).mean(0)
-    else:
-        direct = ordered_current(model) if ordered else False
-        y = torch_resnet(model, x, observe, direct=direct).mean(0)
-    if expected.keys() != changes.keys():
-        raise RuntimeError("mismatched neuron traces")
-    loss = cross_entropy(y, labels)
+    with _autocast(dtype):
+        if sj:
+            with _sj_events(model, observe, fp32_cells):
+                y = run(model, name, x).mean(0)
+        else:
+            direct = ordered_current(model) if ordered else False
+            y = torch_resnet(model, x, observe, direct=direct).mean(0)
+        if expected.keys() != changes.keys():
+            raise RuntimeError("mismatched neuron traces")
+        loss = cross_entropy(y, labels)
     if name == "sj_cupy" and not has_atgf(loss):
         raise AssertionError("SJ CuPy training ATGF missing")
     params = dict(model.named_parameters())
-    grads = dict(zip(params, torch.autograd.grad(loss, tuple(params.values()))))
+    grads = _gradients(loss, params, scale)
     buffers = dict(model.named_buffers())
     if sj:
         def restore(tensors, target):
@@ -94,14 +118,15 @@ def _reference(model, name, x, labels, packed, expected, keys, *, ordered):
     ref = y.detach(), loss.item(), grads, buffers
     counts = torch.stack([changes[k] for k in expected]).tolist()
     result = training._compare(ref, packed)
-    return dict(flips=sum(counts), first=next((k for k, n in zip(expected, counts) if n), None),
+    return dict(logits_dtype=str(y.dtype), spike_dtypes=sorted(event_dtypes), flips=sum(counts),
+                first=next((k for k, n in zip(expected, counts) if n), None),
                 max_abs_logits=result["max_abs_logits"], changed=result["prediction_changes"],
                 loss_delta=result["loss_delta"], grad_l2=result["gradients"]["relative_l2"],
                 max_abs_grad=result["gradients"]["max_abs"],
                 max_abs_bn=result["bn_buffers"]["max_abs"])
 
 
-def _measure(model, models, spikes, labels, original, ablate):
+def _measure(model, models, spikes, labels, original, ablate, dtype, scale):
     from spikingjelly.activation_based import functional
 
     @torch.no_grad()
@@ -112,7 +137,12 @@ def _measure(model, models, spikes, labels, original, ablate):
     reverse = {sj_key(k): k for k in original}
     reset(model)
     with diagnose_cifar._capture(model) as events:
-        packed = training._step(model, "scheduled", spikes, labels, retain=True)
+        with _autocast(dtype):
+            logits = model(spikes)
+            loss = cross_entropy(logits, labels)
+        grads = _gradients(loss, dict(model.named_parameters()), scale)
+        packed = (logits.detach(), loss.item(), grads,
+                  {k: t.clone() for k, t in model.named_buffers()})
     names = {cell: k for k, cell in model.named_modules()}
     expected = {names[c]: t.unpack() for c, t in events.items()}
     x = spikes.unpack().float()
@@ -125,18 +155,36 @@ def _measure(model, models, spikes, labels, original, ablate):
         methods = ("sj_cupy",) if aligned != precise else ("torch", "sj_torch", "sj_cupy")
         for backend in methods:
             ref = model if backend == "torch" else models[aligned, backend]
-            reset(ref)
             keys = {ref.get_submodule(k if ref is model else sj_key(k + ".")[:-1]): k
                     for k in expected}
-            with _compiler(precise and backend == "sj_cupy"):
-                rows[kind][backend] = _reference(ref, backend, x, labels, packed, expected,
-                                                 keys, ordered=aligned)
-            if ref is not model:
-                functional.reset_net(ref)
-    return dict(decisions=sum(prod(t.shape) for t in expected.values()), **rows)
+
+            def evaluate(fp32_cells=False):
+                reset(ref)
+                try:
+                    with _compiler(precise and backend == "sj_cupy"):
+                        return _reference(ref, backend, x, labels, packed, expected, keys,
+                                          ordered=aligned, dtype=dtype, scale=scale,
+                                          fp32_cells=fp32_cells)
+                finally:
+                    if ref is not model:
+                        functional.reset_net(ref)
+
+            try:
+                rows[kind][backend] = evaluate()
+            except NotImplementedError as error:
+                if (backend != "sj_cupy" or aligned or dtype != torch.bfloat16
+                        or error.args != (torch.bfloat16,)):
+                    raise
+                rows[kind][backend] = dict(unsupported="SJ CuPy neuron rejects BF16")
+            else:
+                continue
+            rows[kind]["sj_cupy_fp32_cells"] = evaluate(fp32_cells=True)
+    return dict(packed_logits_dtype=str(logits.dtype),
+                packed_payload_bytes=sum(t.payload.numel() for t in events.values()),
+                decisions=sum(prod(t.shape) for t in expected.values()), **rows)
 
 
-def _analyze(cfg, state, skip, ablate):
+def _analyze(cfg, state, skip, ablate, dtype, scale):
     model = PackedResNet(**train_cifar._model_config(cfg), backend="cuda")
     model.load_state_dict(state["model"], strict=True)
     model.cuda().train()
@@ -154,13 +202,15 @@ def _analyze(cfg, state, skip, ablate):
             continue
         digest.update(spikes.payload.cpu().numpy().tobytes())
         rows.append(dict(batch=i, samples=len(labels),
-                         **_measure(model, models, spikes, labels.cuda(), buffers, ablate)))
+                         **_measure(model, models, spikes, labels.cuda(), buffers, ablate, dtype, scale)))
     if len(rows) != cfg.max_eval_batches - skip:
         raise ValueError("requested range exceeds split")
     return dict(dataset=cfg.dataset, model=cfg.model, epoch=state["epoch"],
                 bn_mode=cfg.bn_mode, add_backend=cfg.add_backend, seed=cfg.seed,
                 steps=cfg.steps, batch_size=cfg.batch_size, validation_seed=cfg.validation_seed,
-                dtype="float32", tf32=False,
+                dtype=str(dtype or torch.float32).split(".")[-1], tf32=False, loss_scale=scale,
+                deterministic_cudnn=torch.backends.cudnn.deterministic,
+                checkpoint_batch_limit=state["config"].get("max_train_batches"),
                 split="validation" if cfg.val_size and not cfg.test else "test",
                 payload_sha256=digest.hexdigest(), samples=sum(r["samples"] for r in rows),
                 decisions=sum(r["decisions"] for r in rows), batches=rows, optimizer_steps=0,
@@ -168,7 +218,9 @@ def _analyze(cfg, state, skip, ablate):
                 torch=str(torch.__version__), cuda=torch.version.cuda,
                 protocol="Train-mode BN reset every pass, shared input, independent thresholds. "
                          "Grad L2 normalized by reference. Ordered uses interleaved width "
-                         "on dense convolutions and --fmad=false for SJ CuPy.")
+                         "or per-lane dense products and --fmad=false for SJ CuPy. Ordered AMP "
+                         "rounds gate weights only, accumulating currents and dWeight in FP32. "
+                         "sj_cupy_fp32_cells casts only SJ neuron inputs to FP32.")
 
 
 def _check(rows, max_l2):
@@ -188,12 +240,22 @@ def main(argv=None):
     import cupy
     from spikingjelly import configure
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--amp", choices=("off", "fp16", "bf16"), default="off")
+    parser.add_argument("--loss-scale", type=float)
     parser.add_argument("--skip", type=int, default=0)
     parser.add_argument("--ablate-cupy", action="store_true",
                         help="also isolate SJ CuPy convolution layout and compiler options")
     parser.add_argument("--require-aligned", type=float, metavar="MAX_GRAD_L2",
                         help="require zero flips, exact logits/BN and bounded relative gradient L2")
     options, rest = parser.parse_known_args(argv)
+    dtype = {"off": None, "fp16": torch.float16, "bf16": torch.bfloat16}[options.amp]
+    scale = options.loss_scale
+    if scale is None:
+        scale = 128. if dtype == torch.float16 else 1.
+    if not isfinite(scale) or scale <= 0:
+        parser.error("expected a finite positive loss scale")
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        parser.error("BF16 unavailable on this device")
     limit = options.require_aligned
     if limit is not None and (not isfinite(limit) or limit < 0):
         parser.error("expected a finite nonnegative relative gradient tolerance")
@@ -210,10 +272,11 @@ def main(argv=None):
     try:
         torch.backends.cuda.matmul.allow_tf32 = False
         with torch.backends.cudnn.flags(enabled=True, benchmark=False, deterministic=True, allow_tf32=False):
-            report = _analyze(cfg, state, options.skip, options.ablate_cupy)
+            report = _analyze(cfg, state, options.skip, options.ablate_cupy, dtype, scale)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = previous
     report["native_cupy_options"] = list(configure.cuda_compiler_options)
+    report["cupy"] = str(cupy.__version__)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("x", encoding="utf8") as f:
         json.dump(report, f, indent=2, allow_nan=False)

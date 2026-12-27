@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 582" width="1100" height="582" role="img" aria-labelledby="title desc">
+<title id="title">Inference   /   Three training seeds</title><desc id="desc">RTX 3090   ·   T = 4, B = 32   ·   FP32, TF32 off   ·   Same checkpoints and spike inputs</desc>
+<rect width="1100" height="582" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif" fill="#132d44">
+<text x="32" y="44" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Inference   /   Three training seeds</text>
+<text x="32" y="74" font-weight="440" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   ·   T = 4, B = 32   ·   FP32, TF32 off   ·   Same checkpoints and spike inputs</text>
+<text x="343" y="119" font-weight="700" font-size="18" fill="#173148" text-anchor="start">Images per second ↑</text>
+<text x="724" y="119" font-weight="700" font-size="18" fill="#173148" text-anchor="start">Extra peak memory (MiB) ↓</text>
+<rect x="22" y="136" width="1056" height="180" rx="12" fill="#ffffff"/>
+<text x="43" y="215" font-weight="720" font-size="22" fill="#173148" text-anchor="start">CIFAR-10</text>
+<text x="43" y="242" font-weight="500" font-size="15" fill="#587085" text-anchor="start">SEW-18  ·  IF</text>
+<text x="215" y="173" font-weight="750" font-size="17" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="343" y="156" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="156" width="263.71" height="20" rx="5" fill="#00806e"/>
+<text x="633" y="173" font-weight="740" font-size="17" fill="#173148" text-anchor="start">3415</text>
+<rect x="724" y="156" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="156" width="43.44" height="20" rx="5" fill="#00806e"/>
+<text x="991" y="173" font-weight="740" font-size="17" fill="#173148" text-anchor="start">92.0</text>
+<text x="215" y="213" font-weight="520" font-size="17" fill="#173148" text-anchor="start">PyTorch</text>
+<rect x="343" y="196" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="196" width="192.44" height="20" rx="5" fill="#7593b7"/>
+<text x="633" y="213" font-weight="540" font-size="17" fill="#173148" text-anchor="start">2492</text>
+<rect x="724" y="196" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="196" width="174.06" height="20" rx="5" fill="#7593b7"/>
+<text x="991" y="213" font-weight="540" font-size="17" fill="#173148" text-anchor="start">368.6</text>
+<text x="215" y="253" font-weight="520" font-size="17" fill="#173148" text-anchor="start">SJ torch</text>
+<rect x="343" y="236" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="236" width="207.11" height="20" rx="5" fill="#50779b"/>
+<text x="633" y="253" font-weight="540" font-size="17" fill="#173148" text-anchor="start">2682</text>
+<rect x="724" y="236" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="236" width="193.04" height="20" rx="5" fill="#50779b"/>
+<text x="991" y="253" font-weight="540" font-size="17" fill="#173148" text-anchor="start">408.8</text>
+<text x="215" y="293" font-weight="520" font-size="17" fill="#173148" text-anchor="start">SJ CuPy*</text>
+<rect x="343" y="276" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="276" width="207.42" height="20" rx="5" fill="#445775"/>
+<text x="633" y="293" font-weight="540" font-size="17" fill="#173148" text-anchor="start">2686</text>
+<rect x="724" y="276" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="276" width="193.04" height="20" rx="5" fill="#445775"/>
+<text x="991" y="293" font-weight="540" font-size="17" fill="#173148" text-anchor="start">408.8</text>
+<rect x="22" y="328" width="1056" height="180" rx="12" fill="#ffffff"/>
+<text x="43" y="407" font-weight="720" font-size="22" fill="#173148" text-anchor="start">CIFAR-100</text>
+<text x="43" y="434" font-weight="500" font-size="15" fill="#587085" text-anchor="start">Spiking-18  ·  PLIF</text>
+<text x="215" y="365" font-weight="750" font-size="17" fill="#173148" text-anchor="start">SNNGrow</text>
+<rect x="343" y="348" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="348" width="142.01" height="20" rx="5" fill="#00806e"/>
+<text x="633" y="365" font-weight="740" font-size="17" fill="#173148" text-anchor="start">1839</text>
+<rect x="724" y="348" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="348" width="54.31" height="20" rx="5" fill="#00806e"/>
+<text x="991" y="365" font-weight="740" font-size="17" fill="#173148" text-anchor="start">115.0</text>
+<text x="215" y="405" font-weight="520" font-size="17" fill="#173148" text-anchor="start">PyTorch</text>
+<rect x="343" y="388" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="388" width="81.78" height="20" rx="5" fill="#7593b7"/>
+<text x="633" y="405" font-weight="540" font-size="17" fill="#173148" text-anchor="start">1059</text>
+<rect x="724" y="388" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="388" width="158.95" height="20" rx="5" fill="#7593b7"/>
+<text x="991" y="405" font-weight="540" font-size="17" fill="#173148" text-anchor="start">336.6</text>
+<text x="215" y="445" font-weight="520" font-size="17" fill="#173148" text-anchor="start">SJ torch</text>
+<rect x="343" y="428" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="428" width="83.4" height="20" rx="5" fill="#50779b"/>
+<text x="633" y="445" font-weight="540" font-size="17" fill="#173148" text-anchor="start">1080</text>
+<rect x="724" y="428" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="428" width="191.16" height="20" rx="5" fill="#50779b"/>
+<text x="991" y="445" font-weight="540" font-size="17" fill="#173148" text-anchor="start">404.8</text>
+<text x="215" y="485" font-weight="520" font-size="17" fill="#173148" text-anchor="start">SJ CuPy</text>
+<rect x="343" y="468" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="468" width="98.61" height="20" rx="5" fill="#445775"/>
+<text x="633" y="485" font-weight="540" font-size="17" fill="#173148" text-anchor="start">1277</text>
+<rect x="724" y="468" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="468" width="251.6" height="20" rx="5" fill="#445775"/>
+<text x="991" y="485" font-weight="540" font-size="17" fill="#173148" text-anchor="start">532.8</text>
+<text x="33" y="550" font-weight="460" font-size="16" fill="#536c80" text-anchor="start">* IF used the CuPy setting. The custom neuron was observed for PLIF. CIFAR-100 ran alongside training.</text>
+</g></svg>

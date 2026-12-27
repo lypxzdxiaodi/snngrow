@@ -1,12 +1,26 @@
-# SNNGrow boolean-spike research
+# SNNGrow packed development
+
+## Fork workflow
+
+- Use the owner's public fork `lypxzdxiaodi/snngrow` and its existing branch
+  `codex/boolean-spike-foundation-20261226`. Keep the review in draft.
+- Develop on the GPU checkout or a matching local branch. Verify the push
+  destination, run relevant local tests and check the staged diff before
+  syncing tested changes to this fork branch. Never push main, tags or a
+  private branch, open an upstream PR, merge or force-push without approval.
+- Update README.md and README_zh_CN.md with each validated milestone. Keep
+  install and usage examples runnable. Include the original project credits,
+  measured figures and limitations. Distinguish board energy, latency,
+  payload bytes, allocator peaks and graph reservations.
+- Keep checkpoints, datasets, host details, credentials, raw monitoring logs
+  and unreviewed work out of public commits. Publish reviewed changes only.
+- Use `python -m snngrow.training --help` for the installed CIFAR trainer.
+  The project overview, benchmarks and reproduction commands are in the README.
 
 ## Intent and scope
 Develop a Python-usable SNN framework with boolean/packed forward spike payloads,
 conditional-add synapses, floating-point neuron state and surrogate gradients.
 This is not a binary-weight network unless the owner explicitly chooses that model.
-Start from `docs/research/packed-cuda.md` for the training API, measured results
-and limitations. The initial reference is in `docs/research/boolean-spike-foundation.md`.
-
 ## Working rules
 - Work on an isolated feature branch. Do not push to main, force-push, delete user
   work, publish releases, or merge PRs without separate owner approval.

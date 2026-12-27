@@ -120,3 +120,126 @@ def test_layout_on_cuda_keeps_three_bitstreams(backend):
     grad = torch.autograd.grad(y, conv.weight, dy)
     dense = torch.autograd.grad(ref, conv.weight, dy)
     torch.testing.assert_close(grad, dense, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_rounded_forward_keeps_master_gradient(dtype):
+    from tools.resnet_reference import _GateWeight
+    from tools.compare_cifar_thresholds import _gradients
+
+    w = torch.tensor([1.0001234, -1.2345, 2.123456], requires_grad=True)
+    x = torch.tensor([0.123456, -2.100032, 0.999999], requires_grad=True)
+    rounded = _GateWeight.apply(w, dtype)
+    assert rounded.equal(w.detach().to(dtype).float()) and not rounded.equal(w)
+    grads = _gradients((rounded * x).sum(), {"w": w, "x": x}, 128.)
+    assert grads["x"].equal(rounded)
+    assert grads["w"].equal(x) and not grads["w"].equal(x.to(dtype).float())
+
+
+def test_deep_sew_stream_plan():
+    from snngrow.experimental import PackedResNet
+    from tools.resnet_reference import _stream_counts
+    model = PackedResNet((3, 4, 6, 3), widths=(4, 8, 16, 32), small_stem=True, num_classes=4,
+                         sew="ADD", add_backend="ordered")
+    plan = _stream_counts(model)
+    assert [plan[f"layer{k}.0.downsample.conv"] for k in (2, 3, 4)] == [4, 5, 7]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="packed CUDA required")
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("mode", ["ordered", "counted"])
+def test_mixed_reference_retains_gate_precision(dtype, mode):
+    pytest.importorskip("snngrow_backend")
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unavailable")
+    from snngrow.experimental import PackedConv2d, PackedSpikes, packed_terms_conv2d
+    from tools.compare_cifar_thresholds import _gradients
+    conv = PackedConv2d(32, 8, 3, stride=2, padding=1, bias=False, backend="cuda", device="cuda")
+    rng = torch.Generator(device="cuda").manual_seed(13)
+    masks = [torch.rand(5, 32, 16, 16, generator=rng, device="cuda") < p for p in (.8, .9, .1)]
+    streams = [PackedSpikes.from_bool(x) for x in masks]
+    with torch.autocast("cuda", dtype=dtype):
+        actual = packed_terms_conv2d(streams, conv, add_backend=mode)
+        ref = ordered_dense_conv2d(sum(x.float() for x in masks), conv.weight, (2, 2), (1, 1),
+                                   1 if mode == "counted" else 3)
+        assert torch.is_autocast_enabled()
+        assert actual.dtype == ref.dtype == torch.float32
+        assert F.conv2d(masks[0].float(), conv.weight).dtype == dtype
+    torch.testing.assert_close(actual, ref, atol=2e-5, rtol=2e-5)
+    # Quantized coefficients make the spatial reduction exact. A plain
+    # backward through a reduced-precision cast would overflow here.
+    dy = torch.randint(1, 8, actual.shape, device="cuda", generator=rng).float()
+    grads = [_gradients((y * dy).sum(), dict(conv.named_parameters()), 128.)
+             for y in (actual, ref)]
+    assert grads[0]["weight"].abs().max() * 128 > torch.finfo(torch.float16).max
+    torch.testing.assert_close(grads[0]["weight"], grads[1]["weight"], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("k,s,h,t", [(3, 2, 16, 5), (1, 2, 8, 7), (3, 1, 4, 3)])
+def test_split_products_keep_values_and_derivatives(k, s, h, t):
+    from tools.resnet_reference import _warp_split
+
+    x = torch.arange(2 * 32 * h * h).view(2, 32, h, h).remainder(t + 1).float().requires_grad_()
+    co = 64 if k == 1 else 4  # Exercise BMM and the narrow fallback.
+    w = ((torch.arange(co * 32 * k * k).reshape(co, 32, k, k) % 9 - 4) / 16).requires_grad_()
+    stride, pad = (s, s), (k // 2, k // 2)
+    assert _warp_split(x, w, t, stride, pad)
+    y = ordered_dense_conv2d(x, w, stride, pad, t)
+    ref = F.conv2d(x, w, stride=stride, padding=pad)
+    torch.testing.assert_close(y, ref, rtol=0, atol=0)
+    dy = torch.arange(y.numel()).reshape_as(y).remainder(5).float()
+    for a, b in zip(torch.autograd.grad(y, (x, w), dy), torch.autograd.grad(ref, (x, w), dy)):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="packed CUDA required")
+@pytest.mark.parametrize("k,s,h,t", [(3, 2, 16, 5), (1, 2, 8, 7), (3, 1, 4, 3)])
+def test_ordered_warp_split_matches_cuda(k, s, h, t):
+    pytest.importorskip("snngrow_backend")
+    from snngrow.experimental import PackedConv2d, PackedSpikes, packed_terms_conv2d
+
+    conv = PackedConv2d(32, 8, k, stride=s, padding=k // 2, bias=False,
+                        backend="cuda", device="cuda")
+    rng = torch.Generator(device="cuda").manual_seed(1013)
+    masks = [torch.rand(32, 32, h, h, generator=rng, device="cuda") < .55 for _ in range(t)]
+    old = torch.backends.cuda.matmul.allow_tf32
+    try:
+        torch.backends.cuda.matmul.allow_tf32 = False
+        with torch.no_grad():
+            conv.weight.uniform_(-.25, .25, generator=rng)
+            terms = [PackedSpikes.from_bool(x) for x in masks]
+            y = packed_terms_conv2d(terms, conv, add_backend="ordered")
+            ref = ordered_dense_conv2d(sum(m.float() for m in masks), conv.weight, (s, s),
+                                       (k // 2, k // 2), t)
+            torch.testing.assert_close(y, ref, rtol=0, atol=0)
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = old
+
+
+def test_bf16_neuron_adapter_scoped_to_base_nodes(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from tools.compare_cifar_thresholds import _sj_events
+
+    class Cell(torch.nn.Identity):
+        pass
+
+    monkeypatch.setitem(sys.modules, "spikingjelly.activation_based",
+                        SimpleNamespace(neuron=SimpleNamespace(BaseNode=Cell)))
+    model = torch.nn.Sequential(torch.nn.Identity(), Cell())
+    observed = []
+    x = torch.ones(2, dtype=torch.bfloat16)
+
+    def observe(node, events, level):
+        observed.append((node, events.dtype))
+
+    with pytest.raises(RuntimeError, match="probe failure"):
+        with _sj_events(model, observe, fp32_cells=True):
+            assert model[0](x).dtype == torch.bfloat16
+            assert model(x).dtype == torch.float32
+            raise RuntimeError("probe failure")
+    assert model(x).dtype == torch.bfloat16
+    assert observed == [(model[1], torch.float32)]
+    with _sj_events(model, observe, fp32_cells=False):
+        assert model(x).dtype == torch.bfloat16
+    assert observed[-1] == (model[1], torch.bfloat16)

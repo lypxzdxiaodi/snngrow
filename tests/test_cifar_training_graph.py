@@ -9,7 +9,7 @@ from torch import nn
 
 from snngrow.experimental import PackedTrainingGraph
 from snngrow.experimental._backend import cuda_extension
-from tools import train_cifar as cli
+from snngrow.training import cifar as cli
 
 
 def test_training_graph_options_and_legacy_resume():

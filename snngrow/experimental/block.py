@@ -12,7 +12,7 @@ from .linear import _as_packed
 from .neurons import PackedIFCell, PackedPLIFCell
 from .packed import PackedSpikes
 from .temporal import packed_temporal
-from .replay import replay_block
+from .replay import _CACHE_CURRENT, replay_block
 from .skip import packed_skip_add
 
 
@@ -102,7 +102,11 @@ class PackedConvBNNeuron(nn.Module):
         bn, training = self.bn, self.bn.training
         add = getattr(self, "add_backend", "auto")
 
-        if (training and self.memory_efficient and torch.is_grad_enabled()
+        tracing = hasattr(torch, "compiler") and torch.compiler.is_compiling()
+        # Keep an overridden BN.forward on its original autograd path.
+        cache = (not self.memory_efficient and not tracing and type(bn) is nn.BatchNorm2d
+                 and _CACHE_CURRENT.get() is not None)
+        if (training and (self.memory_efficient or cache) and torch.is_grad_enabled()
                 and use_cuda(self.conv.weight, self.conv.backend) and self.cell.backend != "reference"
                 and hasattr(cuda_extension(), "replay_normalized_cuda")
                 and hasattr(torch.ops.aten, "_batch_norm_impl_index")
@@ -115,13 +119,12 @@ class PackedConvBNNeuron(nn.Module):
                 # Preserve the original training reduction and backend reserve.
                 # Only a T*N*C*H*W / 8 byte selector is needed to distinguish
                 # centered and folded arithmetic during the backward replay.
-                if (self.bn_mode == "stats" and bn.track_running_stats
+                if (not cache and self.bn_mode == "stats" and bn.track_running_stats
                         and bn.momentum is not None and bn.affine
                         and bn.weight is not None and bn.bias is not None
                         and current.is_contiguous() and current.numel()
                         and current.numel() // current.shape[2] > 1
-                        and not torch.compiler.is_compiling()
-                        and hasattr(cuda_extension(), "bn_rounding_cuda")):
+                        and not tracing and hasattr(cuda_extension(), "bn_rounding_cuda")):
                     flat = current.flatten(0, 1)
                     normalized, mean, inv, reserve, impl = torch.ops.aten._batch_norm_impl_index(
                         flat, bn.weight, bn.bias, bn.running_mean, bn.running_var,
@@ -134,7 +137,8 @@ class PackedConvBNNeuron(nn.Module):
                 else:
                     recipe, impl = (None,) * 4, None
                     normalized = bn(current.flatten(0, 1)).reshape_as(current)
-            return replay_block(x, current, self, state, recipe, identity, fused, normalized, impl)
+            return replay_block(x, current, self, state, recipe, identity, fused, normalized, impl,
+                                cache_current=cache)
 
         class Replay:
             active = False

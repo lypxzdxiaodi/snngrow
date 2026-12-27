@@ -130,13 +130,109 @@ def sj_model(model, backend):
     return sj.to(model.fc.weight.device).train(model.training)
 
 
+class _GateWeight(torch.autograd.Function):
+    """Round for the gate and dInput only. Preserve the full master gradient."""
+    @staticmethod
+    def forward(ctx, w, dtype):
+        return w.to(dtype).float()
+
+    @staticmethod
+    def backward(ctx, dw):
+        return dw, None
+
+
 def ordered_dense_conv2d(x, weight, stride, padding, streams=1):
+    """Mirror packed CUDA autocast while keeping dense convolutions independent.
+
+    Rounding a PyTorch leaf via .to(dtype).float() also rounds dWeight.
+    Packed kernels instead return the FP32 sum of gated output derivatives.
+    Only this reference convolution disables autocast. The ordinary linear
+    readout and cross entropy retain the surrounding training AMP context.
+    """
+    if x.is_cuda and torch.is_autocast_enabled():
+        if x.dtype != torch.float32 or weight.dtype != torch.float32:
+            raise ValueError("expected FP32 inputs and master weights")
+        dtype = (torch.get_autocast_dtype("cuda") if hasattr(torch, "get_autocast_dtype")
+                 else torch.get_autocast_gpu_dtype())
+        with torch.autocast("cuda", enabled=False):
+            weight = _GateWeight.apply(weight, dtype)
+            return _ordered_fp32(x, weight, stride, padding, streams)
+    return _ordered_fp32(x, weight, stride, padding, streams)
+
+
+def _warp_split(x, weight, streams, stride, padding):
+    """Channel-split cases in the small-spatial CIFAR packed ADD schedule.
+
+    For a full-width CIFAR ResNet, a 16->8 or 8->4 transition with four
+    or more terms, and the third input in the 8x8/4x4 stages, reduce
+    partial sums across a warp. The other rows keep serial tap order.
+    """
+    n, c, h, w = x.shape
+    co = weight.shape[0]
+    if (streams <= 1 or w != h or w not in (4, 8, 16) or c % 32 or co % 4
+            or stride not in ((1, 1), (2, 2)) or w // stride[1] > 8):
+        return False
+    if (weight.shape[-2:], padding) not in (((3, 3), (1, 1)), ((1, 1), (0, 0))):
+        return False
+    if stride == (2, 2):
+        return w == 4 or streams != 3 or n < 32
+    if weight.size(-1) == 1:
+        return True
+    if streams == 2 and n >= 32:
+        return False
+    return not (w == 8 and streams >= 4 and c >= 128 and n * co >= 1024)
+
+
+def _split_current(x, weight, stride, padding, streams):
+    """Independent dense matrix products followed by a binary reduction.
+
+    Split contiguous C,R,S taps modulo 32. Each matrix product reduces one
+    residue class in (tap, term) order. The addition tree then halves the
+    lane dimension at offsets 16, 8, 4, 2, 1. Only dense input counts and
+    weights are used. Autograd differentiates the entire expression.
+    """
+    n, _, h, w = x.shape
+    co = weight.size(0)
+    cols = F.unfold(x, weight.shape[-2:], padding=padding, stride=stride)
+    _, k, area = cols.shape
+    cols = cols.reshape(n, k // 32, 32, area).permute(2, 1, 0, 3)
+    cols = cols.reshape(32, k // 32, n * area)
+    gates = torch.stack(_unary(cols, streams), 2).flatten(1, 2)
+    filters = weight.reshape(co, k // 32, 32).permute(2, 0, 1)
+    # Some cuBLAS kernels split the reduction for narrow matrices. Use
+    # explicit outer products there. Full-width CIFAR stages use BMM.
+    filters = filters.repeat_interleave(streams, -1)
+    if co < 64:
+        partial = 0.
+        for i in range(gates.size(1)):
+            partial = partial + filters[:, :, i, None] * gates[:, None, i, :]
+    else:
+        partial = torch.bmm(filters, gates)
+    for d in (16, 8, 4, 2, 1):
+        partial = partial[:d] + partial[d:]
+    return partial[0].reshape(co, n, h // stride[0], w // stride[1]).transpose(0, 1).contiguous()
+
+
+def _unary(x, streams):
+    # Unary decomposition [e.g., 2 -> (1, 1, 0)]. The differences
+    # telescope to x, including their derivatives at the breakpoints.
+    lanes = []
+    for _ in range(streams - 1):
+        carry = F.relu(x - 1)
+        lanes.append(x - carry)
+        x = carry
+    lanes.append(x)
+    return lanes
+
+
+def _ordered_fp32(x, weight, stride, padding, streams):
     """FP32 dense oracle for the C, R, S, stream order of packed gating.
 
     Only for bias-free ungrouped convolutions on nonnegative integer spike
     counts in [0, streams] when streams > 1. Set streams=1 for counted
     (one multiplication per tap) or single-stream inputs. A width
-    expansion maps streams to consecutive kernel taps. Single-stream
+    expansion maps streams to consecutive kernel taps. Small outputs
+    with a split reduction instead use per-lane batched products. Single-stream
     3x3 stride-1 convolutions interleave zero columns to select a different
     cuDNN kernel without changing the mathematical sum.
     The chosen reduction tree is library and shape dependent. This is a
@@ -152,14 +248,9 @@ def ordered_dense_conv2d(x, weight, stride, padding, streams=1):
         lanes = (x, torch.zeros_like(x))
         kernel = torch.stack((weight, torch.zeros_like(weight)), -1).flatten(-2)
     else:
-        # Unary decomposition [e.g., 2 -> (1, 1, 0)]. The differences
-        # telescope to x, including their derivatives at the breakpoints.
-        lanes = []
-        for _ in range(streams - 1):
-            carry = F.relu(x - 1)
-            lanes.append(x - carry)
-            x = carry
-        lanes.append(x)
+        if _warp_split(x, weight, streams, stride, padding):
+            return _split_current(x, weight, stride, padding, streams)
+        lanes = _unary(x, streams)
         kernel = weight.repeat_interleave(streams, -1)
     n = len(lanes)
     return F.conv2d(torch.stack(lanes, -1).flatten(-2), kernel,

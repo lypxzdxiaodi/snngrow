@@ -7,7 +7,7 @@ import torch
 from snngrow.experimental import PackedResNet, PackedSpikes, calibrate_training_graph
 from snngrow.experimental._backend import cuda_extension
 from snngrow.experimental.training_schedule import _compare_eager, _measure, _rescore, _select
-from tools import train_cifar
+from snngrow.training import cifar as train_cifar
 
 
 def test_graph_budget_and_setup_cost():
@@ -212,3 +212,77 @@ def test_execution_resume_keeps_tail_and_scheduler(tmp_path, policy):
     assert actual["config"]["graph_policy"] == policy
     for key in ("model", "optimizer", "scheduler"):
         torch.testing.assert_close(actual[key], ref[key], rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("steps,windows,mad,should_retry", [
+    (1000, (135., 136.), 2., True),
+    (1000, (135., 120.), 2., False),
+    (1000, (135., 136.), 10., False),
+    (120, (500., 500.), 2., False),
+    (200, (126., 127.), 1., False),
+])
+def test_dynamic_monitor_requires_sustained_profitable_drift(steps, windows, mad, should_retry):
+    from snngrow.experimental.training_schedule import _ExecutionMonitor
+
+    monitor = _ExecutionMonitor(steps)
+    row = dict(policy="graph", median_us=100., mad_us=mad, setup_us=2000.)
+    report = dict(chosen=row, calibration_us=5000., candidates=[row], repeats=5)
+    monitor.completed = 17
+    observed = monitor._decide(report, [windows[0]] * 8 + [windows[1]] * 8)
+    assert observed["median_us"] == list(windows)
+    assert observed["remaining_steps"] == steps - 17
+    assert observed["reprofile_next_epoch"] is should_retry
+    assert monitor.pending is should_retry
+
+
+@pytest.mark.parametrize("oom", [False, True])
+def test_dynamic_reprofile_once_drops_borrowed_gradients(monkeypatch, oom):
+    calls = []
+    model = torch.nn.Linear(2, 3)
+    opt = torch.optim.SGD(model.parameters(), lr=.1)
+
+    def calibrate(*args, **kwargs):
+        calls.append(kwargs)
+        assert all(p.grad is None for p in model.parameters())
+        if len(calls) > 1 and oom:
+            raise torch.cuda.OutOfMemoryError("no room for disposable model")
+        return dict(chosen=dict(policy="graph" if len(calls) == 1 else "eager"), fits_budget=True)
+
+    monkeypatch.setattr(train_cifar, "calibrate_training_graph", calibrate)
+    monkeypatch.setattr(train_cifar, "PackedTrainingGraph", lambda *a, **k: object())
+    runner = train_cifar._GraphRunner(model, "off", policy="dynamic", previous={"from": "checkpoint"})
+    assert runner.prepare(opt, None, None)
+    previous = runner.graph
+    runner.monitor.remaining = 600
+    runner.monitor.pending = True
+    for p in model.parameters():
+        p.grad = torch.ones_like(p)
+    if oom:
+        with pytest.warns(RuntimeWarning, match="Keeping the previous policy"):
+            assert runner.prepare(opt, None, None)
+    else:
+        assert not runner.prepare(opt, None, None)
+    assert runner.graph is not previous
+    assert runner.policy == ("graph" if oom else "eager")
+    assert runner.prepare(opt, None, None) is oom
+    assert len(calls) == 2 and calls[0]["previous"] is not None and calls[1]["previous"] is None
+    assert calls[1]["expected_steps"] == 600 and runner.monitor.reprofiles == 1
+    assert runner.monitor.start() is None
+
+
+@gpu
+def test_dynamic_full_windows_and_eager_tail(tmp_path):
+    pytest.importorskip("torchvision")
+    flags = ["--fake", "--device", "cuda", "--profile", "tiny", "--deterministic-cudnn",
+             "--val-size", "29", "--batch-size", "2", "--steps", "2", "--epochs", "1",
+             "--max-eval-batches", "1", "--seed", "216", "--lr", ".004",
+             "--graph-policy", "dynamic", "--output", str(tmp_path / "dynamic")]
+    result = train_cifar.main(flags)
+    metrics = result["train"]
+    assert metrics["optimizer_steps"] == 18 and metrics["samples"] == 35
+    assert metrics["eager_batches"] >= 1
+    window = metrics["execution_monitor"]
+    assert window["policy"] == result["graph_policy"]
+    assert len(window["median_us"]) == 2 and min(window["median_us"]) > 0
+    assert window["remaining_steps"] == 0 and not window["reprofile_next_epoch"]
+    assert "execution_monitor" not in result["eval"]
