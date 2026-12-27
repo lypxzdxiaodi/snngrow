@@ -8,6 +8,7 @@ from torch import nn
 from torch.autograd.function import once_differentiable
 
 from ._backend import use_cuda, cuda_extension
+from .amp import autocast_weight
 from .linear import _as_packed, _validate
 
 
@@ -75,12 +76,47 @@ def _reference(data, weight, shape, params, spatial, grad=None):
     return result
 
 
+def _input_grad(grad, weight, logical_shape, shape, params, cuda):
+    # dInput has two real-valued operands. Leave spatial filters to PyTorch.
+    if cuda:
+        weight = weight.float()
+    stride, padding, _, groups = params
+    if (cuda and weight.shape[2:] == (1, 1) and groups == 1 and
+            padding == (0, 0) and stride == (1, 1)):
+        dx = cuda_extension().pointwise_dx_cuda(grad, weight)
+    elif (cuda and groups == 1 and stride == (2, 2) and padding == (0, 0)
+          and weight.shape == (512, 256, 1, 1) and shape[-2:] == (8, 8)
+          and 64 <= shape[0] <= 256 and grad.is_contiguous()
+          and hasattr(cuda_extension(), "pointwise_4x4_dx_cuda")):
+        dx = cuda_extension().pointwise_4x4_dx_cuda(grad, weight)
+    elif (cuda and groups == 1 and stride == (2, 2) and padding == (0, 0)
+          and ((weight.shape == (128, 64, 1, 1) and shape[-2:] == (32, 32)
+                and 64 <= shape[0] <= 256) or
+               (weight.shape == (256, 128, 1, 1) and shape[-2:] == (16, 16)
+                and 128 <= shape[0] <= 256))
+          and grad.is_contiguous()
+          and hasattr(cuda_extension(), "pointwise_stride2_dx_cuda")):
+        dx = cuda_extension().pointwise_stride2_dx_cuda(grad, weight)
+    elif (cuda and weight.shape[2:] == (1, 1) and groups > 1 and
+          padding == (0, 0) and stride == (1, 1) and
+          grad.is_contiguous(memory_format=torch.channels_last) and
+          grad.numel() // grad.size(1) <= 2**31 - 1):
+        dx = cuda_extension().grouped_pointwise_dx_cuda(grad, weight, groups)
+    else:
+        dx = nn.grad.conv2d_input(shape, weight, grad, *params)
+    return dx.reshape(logical_shape)
+
+
 class _PackedConv2d(torch.autograd.Function):
     @staticmethod
     def forward(ctx, carrier, data, weight, bias, logical_shape, geometry, cuda):
         shape, params, spatial = geometry
         if cuda:
-            output = cuda_extension().packed_conv2d_cuda(data, weight, shape, *params)
+            weight = autocast_weight(weight)
+            if weight.dtype == torch.float32:
+                output = cuda_extension().packed_conv2d_cuda(data, weight, shape, *params)
+            else:
+                output = cuda_extension().packed_conv2d_amp_cuda(data, weight, shape, *params)
         else:
             output = _reference(data, weight, shape, params, spatial)
         if bias is not None:
@@ -97,8 +133,7 @@ class _PackedConv2d(torch.autograd.Function):
         grad = grad_output.reshape(shape[0], weight.size(0), *spatial)
         dx = dw = db = None
         if ctx.needs_input_grad[0]:
-            # dInput uses only floating-point tensors and supports cuDNN dispatch.
-            dx = nn.grad.conv2d_input(shape, weight, grad, *params).reshape(ctx.logical_shape)
+            dx = _input_grad(grad, weight, ctx.logical_shape, shape, params, ctx.cuda)
         if ctx.needs_input_grad[2]:
             if ctx.cuda:
                 dw = cuda_extension().packed_conv2d_dw_cuda(
@@ -114,8 +149,9 @@ def packed_conv2d(spikes, weight, bias=None, stride=1, padding=0, dilation=1, gr
                   *, backend="auto"):
     """Apply PyTorch-style Conv2d to [..., C, H, W] spikes with zero padding.
 
-    Leading dimensions (e.g. time and batch) are independent. 'cuda' requires
-    the native FP32 implementation. 'reference' forces tap-by-tap gating.
+    Leading dimensions (e.g. time and batch) are independent. CUDA autocast
+    reads FP16/BF16 weights and accumulates FP32 currents. Master parameters
+    remain FP32. 'reference' forces tap-by-tap gating in the original dtype.
     """
     spikes, carrier = _as_packed(spikes)
     _validate(spikes, weight, bias, 4)

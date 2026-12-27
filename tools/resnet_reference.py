@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Independent dense equations and adapters for the published SJ model classes."""
+import copy
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+from snngrow.experimental import PackedPLIFCell
+
+
+class Threshold(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, v):
+        ctx.save_for_backward(v)
+        return (v >= 0).to(v.dtype)
+
+    @staticmethod
+    def backward(ctx, grad):
+        s = (ctx.saved_tensors[0] * 4).sigmoid()
+        return grad * (1 - s) * s * 4
+
+
+def _fire(x, cell, observer=None):
+    # Match default hard reset, no detach, alpha=4, decay_input=True.
+    v = torch.zeros_like(x[0])
+    k = cell.w.sigmoid() if isinstance(cell, PackedPLIFCell) else None
+    seq, levels = [], []
+    for z in x.unbind():
+        u = v + z if k is None else v + (z - v) * k
+        level = u - cell.v_threshold
+        s = Threshold.apply(level)
+        if observer is not None:
+            levels.append(level)
+        v = u * (1 - s)
+        seq.append(s)
+    result = torch.stack(seq)
+    if observer is not None:
+        observer(cell, result, torch.stack(levels))
+    return result
+
+
+def _current(x, unit, *, direct=False):
+    c = unit.conv
+    frames = x.flatten(0, 1)
+    if callable(direct):
+        y = direct(frames, c)
+    elif direct:
+        # Match the contiguous C,R,S flattening of the OIHW filter. The GEMM
+        # backend is still free to choose its floating-point reduction tree.
+        cols = F.unfold(frames, c.kernel_size, padding=c.padding, stride=c.stride)
+        spatial = tuple((n + 2 * p - k) // s + 1 for n, p, k, s in
+                        zip(frames.shape[-2:], c.padding, c.kernel_size, c.stride))
+        weights = c.weight.flatten(1)
+        if direct == "bmm":
+            # A broadcast matmul may flatten the frames into a single GEMM
+            # when the weight needs gradients. Pin the frame dimension so
+            # the independent dense oracle uses a batched reduction.
+            y = torch.bmm(weights.expand(len(cols), -1, -1), cols)
+        else:
+            y = torch.matmul(weights, cols)
+        y = y.unflatten(-1, spatial).contiguous()
+    else:
+        y = F.conv2d(frames, c.weight, None, c.stride, c.padding)
+    return unit.bn(y).unflatten(0, x.shape[:2])
+
+
+def torch_resnet(model, x, observer=None, *, direct=False, fire=_fire):
+    """Dense PyTorch oracle with an optional unfold and matrix multiply convolution."""
+    x = fire(_current(x, model.stem, direct=direct), model.stem.cell, observer)
+    if not model.small_stem:
+        x = F.max_pool2d(x.flatten(0, 1), 3, 2, 1).unflatten(0, x.shape[:2])
+    for stage in range(1, len(model.layers) + 1):
+        for block in getattr(model, f"layer{stage}"):
+            y = fire(_current(x, block.first, direct=direct), block.first.cell, observer)
+            y = _current(y, block.second, direct=direct)
+            if block.downsample is not None:
+                x = _current(x, block.downsample, direct=direct)
+                if model.sew:
+                    x = fire(x, block.downsample.cell, observer)
+            if model.sew is None:
+                x = fire(x + y, block.second.cell, observer)
+            else:
+                z = fire(y, block.second.cell, observer)
+                if model.sew == "ADD":
+                    x = x + z
+                elif model.sew == "AND":
+                    x = x * z
+                elif model.sew == "IAND":
+                    x = x * (1 - z)
+                elif model.sew == "OR":
+                    x = x + z - x * z
+                else:
+                    raise ValueError(model.sew)
+    return model.fc(x.mean((-2, -1)))
+
+
+def sj_key(key):
+    """Map by full role, never by enumeration order or shape."""
+    if key.startswith("stem."):
+        key = key[5:]
+        return key.replace("conv.", "conv1.").replace("bn.", "bn1.").replace("cell.", "sn1.")
+    for part, num in (("first", "1"), ("second", "2")):
+        for src, dst in (("conv", "conv"), ("bn", "bn"), ("cell", "sn")):
+            key = key.replace(f".{part}.{src}.", f".{dst}{num}.")
+    return (key.replace(".downsample.conv.", ".downsample.0.")
+               .replace(".downsample.bn.", ".downsample.1.")
+               .replace(".downsample.cell.", ".downsample_sn."))
+
+
+def sj_model(model, backend):
+    from spikingjelly.activation_based import neuron, functional, surrogate, layer
+    from spikingjelly.activation_based.model import spiking_resnet, sew_resnet
+    family = spiking_resnet if model.sew is None else sew_resnet
+    if model.sew == "OR":
+        raise ValueError("SJ 0.0.0.0.14 exposes ADD, AND and IAND")
+    depth = {(2, 2, 2, 2): 18, (3, 4, 6, 3): 34}[model.layers]
+    factory = getattr(family, ("sew" if model.sew else "spiking") + f"_resnet{depth}")
+    options = {"cnf": model.sew} if model.sew else {}
+    cell = model.stem.cell
+    cls = neuron.ParametricLIFNode if isinstance(cell, PackedPLIFCell) else neuron.IFNode
+    sj = factory(pretrained=False, num_classes=model.fc.out_features, spiking_neuron=cls,
+                 surrogate_function=surrogate.Sigmoid(alpha=4.), v_threshold=cell.v_threshold, **options)
+    if model.small_stem:
+        sj.conv1 = layer.Conv2d(model.in_channels, 64, 3, padding=1, bias=False)
+        sj.maxpool = nn.Identity()
+    functional.set_step_mode(sj, "m")
+    functional.set_backend(sj, backend, instance=neuron.BaseNode)
+    sj.load_state_dict({sj_key(name): val for name, val in model.state_dict().items()}, strict=True)
+    return sj.to(model.fc.weight.device).train(model.training)
+
+
+def ordered_dense_conv2d(x, weight, stride, padding, streams=1):
+    """FP32 dense oracle for the C, R, S, stream order of packed gating.
+
+    Only for bias-free ungrouped convolutions on nonnegative integer spike
+    counts in [0, streams] when streams > 1. Set streams=1 for counted
+    (one multiplication per tap) or single-stream inputs. A width
+    expansion maps streams to consecutive kernel taps. Single-stream
+    3x3 stride-1 convolutions interleave zero columns to select a different
+    cuDNN kernel without changing the mathematical sum.
+    The chosen reduction tree is library and shape dependent. This is a
+    reference mode, never a packed forward or a guaranteed algorithm ID.
+    """
+    if type(streams) is not int or streams < 1:
+        raise ValueError("streams must be a positive integer")
+    if x.ndim != 4 or weight.ndim != 4 or x.dtype != torch.float32 or weight.dtype != x.dtype:
+        raise ValueError("expected FP32 NCHW and OIHW tensors")
+    if streams == 1:
+        if weight.shape[-2:] != (3, 3) or stride != (1, 1):
+            return F.conv2d(x, weight, stride=stride, padding=padding)
+        lanes = (x, torch.zeros_like(x))
+        kernel = torch.stack((weight, torch.zeros_like(weight)), -1).flatten(-2)
+    else:
+        # Unary decomposition [e.g., 2 -> (1, 1, 0)]. The differences
+        # telescope to x, including their derivatives at the breakpoints.
+        lanes = []
+        for _ in range(streams - 1):
+            carry = F.relu(x - 1)
+            lanes.append(x - carry)
+            x = carry
+        lanes.append(x)
+        kernel = weight.repeat_interleave(streams, -1)
+    n = len(lanes)
+    return F.conv2d(torch.stack(lanes, -1).flatten(-2), kernel,
+                    stride=(stride[0], n * stride[1]), padding=(padding[0], n * padding[1]))
+
+
+def _stream_counts(model):
+    if not model.small_stem or model.sew not in (None, "ADD"):
+        raise ValueError("expected a small-stem Spiking or SEW-ADD ResNet")
+    if model.add_backend not in ("ordered", "fused", "auto", "counted"):
+        raise ValueError("expected a fused convolution backend")
+    counts = {"stem.conv": 1}
+    n = 1
+    for stage in range(1, len(model.layers) + 1):
+        for index, block in enumerate(getattr(model, f"layer{stage}")):
+            name = f"layer{stage}.{index}."
+            counts[name + "first.conv"] = n
+            counts[name + "second.conv"] = 1
+            if block.downsample is not None:
+                counts[name + "downsample.conv"] = n
+                n = 1
+            if model.sew == "ADD" and model.add_backend != "counted":
+                n += 1
+    return counts
+
+
+def ordered_current(model):
+    """Return a dense convolution callback for torch_resnet(direct=...)."""
+    counts = {model.get_submodule(k): n for k, n in _stream_counts(model).items()}
+
+    def conv(frames, c):
+        return ordered_dense_conv2d(frames, c.weight, c.stride, c.padding, counts[c])
+
+    return conv
+
+
+class _OrderedSJConv(nn.Module):
+    def __init__(self, source, streams):
+        super().__init__()
+        if (source.bias is not None or source.groups != 1 or source.dilation != (1, 1)
+                or source.padding_mode != "zeros" or source.step_mode != "m"):
+            raise ValueError("unsupported SJ multi-step convolution")
+        self.weight = source.weight
+        self.stride, self.padding, self.streams = source.stride, source.padding, streams
+
+    def forward(self, x):
+        if x.ndim != 5:
+            raise ValueError("expected multi-step input")
+        y = ordered_dense_conv2d(x.flatten(0, 1), self.weight, self.stride, self.padding, self.streams)
+        return y.unflatten(0, x.shape[:2])
+
+
+def ordered_sj_model(model, backend):
+    """Independent SJ network with only its dense convolution layout changed."""
+    sj = sj_model(model, backend)
+    for key, count in _stream_counts(model).items():
+        name = sj_key(key + ".weight").rsplit(".", 1)[0]
+        parent, _, field = name.rpartition(".")
+        setattr(sj.get_submodule(parent), field, _OrderedSJConv(sj.get_submodule(name), count))
+    return sj.train(model.training)
+
+
+def has_atgf(tensor):
+    todo, seen = [tensor.grad_fn], set()
+    while todo:
+        node = todo.pop()
+        if node is not None and node not in seen:
+            if "ATGF" in type(node).__name__:
+                return True
+            seen.add(node)
+            todo.extend(fn for fn, _ in node.next_functions)
+    return False
+
+
+def run(model, method, x):
+    if method.startswith("sj_"):
+        from spikingjelly.activation_based import functional
+        functional.reset_net(model)
+        return model(x)
+    if method == "torch":
+        return torch_resnet(model, x)
+    return model(x, return_sequence=True)
+
+
+def is_packed(method):
+    return method != "torch" and not method.startswith("sj_")
+
+
+def clone(method, base):
+    if method.startswith("sj_"):
+        return sj_model(base, method[3:])
+    model = copy.deepcopy(base)
+    if is_packed(method) and method != "scheduled":
+        model.clear_schedule_()
+        for module in model.modules():
+            if hasattr(module, "memory_efficient"):
+                module.memory_efficient = method.endswith("replay")
+            if method.startswith("separate_") and hasattr(module, "add_backend"):
+                module.add_backend = "separate"
+    return model
+
+
+def evaluate(model, method, x, dy, *, include_input=True):
+    from snngrow.experimental import packed_sigmoid, PackedSpikes
+
+    if include_input:
+        voltage = (x.float() - .5).requires_grad_()
+        data = (packed_sigmoid(voltage) if is_packed(method)
+                else Threshold.apply(voltage))
+    else:
+        data = PackedSpikes.from_bool(x) if is_packed(method) else x.float()
+    logits = run(model, method, data)
+    if method == "sj_cupy" and not has_atgf(logits):
+        raise AssertionError("SJ CuPy training kernel was bypassed")
+    params = dict(model.named_parameters())
+    if include_input:
+        params["input"] = voltage
+    grads = torch.autograd.grad(logits, tuple(params.values()), dy)
+    return (logits.detach(), dict(zip(params, grads)), dict(model.named_buffers()))
+
+
+def compare(ref, candidate, method, *, atol=3e-4, rtol=2e-3):
+    y, gradients, buffers = ref
+    actual, other, running = candidate
+    torch.testing.assert_close(actual, y, atol=1e-6, rtol=1e-6)
+    maximum = {"logits": (actual - y).abs().max().item()}
+    for label, left, right in (("grad", gradients, other), ("running", buffers, running)):
+        mapped = {sj_key(k) if method.startswith("sj_") else k: v for k, v in left.items()}
+        if set(mapped) != set(right):
+            raise AssertionError((set(mapped) - set(right), set(right) - set(mapped)))
+        errors = []
+        for name, a in mapped.items():
+            b = right[name]
+            torch.testing.assert_close(a, b, atol=atol if label == "grad" else 2e-5,
+                                       rtol=rtol if label == "grad" else 2e-5,
+                                       msg=lambda m: f"{method} {name}: {m}")
+            errors.append((a - b).abs().max().float())
+        maximum[label] = torch.stack(errors).max().item()
+    maximum["parameters_and_input"] = len(gradients)
+    return maximum

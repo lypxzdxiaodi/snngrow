@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Apply one bias-free filter to the exact sum of independent packed streams."""
+import math
+
+import torch
+from torch.autograd.function import once_differentiable
+
+from ._backend import cuda_extension, use_cuda
+from .amp import autocast_weight
+from .conv import _geometry, _input_grad
+from .linear import _validate
+from .packed import PackedSpikes
+
+
+def _supports(weight, geometry, terms):
+    (batch, c, h, w), (stride, pad, dilation, groups), out = geometry
+    k = weight.size(2)
+    return (2 <= terms <= 8 and batch <= 65535 and groups == 1 and k in (1, 3)
+            and weight.size(3) == k and stride in ((1, 1), (2, 2))
+            and pad == (k // 2, k // 2) and dilation == (1, 1)
+            and max(weight.numel(), batch * c * h * w,
+                    batch * weight.size(0) * math.prod(out)) <= 2147483647)
+
+
+class _Terms(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, weight, physical, logical, geometry, mode, *edges):
+        shape, params, spatial = geometry
+        w = autocast_weight(weight)
+        ext = cuda_extension()
+        if mode == "ordered":
+            op = ext.packed_ordered_cuda
+        else:
+            op = ext.packed_counted_cuda if mode == "counted" else ext.packed_terms_cuda
+        y = op(physical, w, shape, *params)
+        ctx.save_for_backward(w, *physical)
+        ctx.logical, ctx.geometry = logical, geometry
+        return y.reshape(*logical[:-3], w.size(0), *spatial)
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, grad):
+        w, *physical = ctx.saved_tensors
+        shape, params, spatial = ctx.geometry
+        grad = grad.reshape(shape[0], w.size(0), *spatial)
+        needs = ctx.needs_input_grad[5:]
+        # Every term sees exactly W^T dY. Autograd sums repeated edges.
+        dx = _input_grad(grad, w, ctx.logical, shape, params, True) if any(needs) else None
+        dw = None
+        if ctx.needs_input_grad[0]:
+            dw = cuda_extension().packed_terms_dw_cuda(
+                physical, grad, shape, tuple(w.shape[2:]), *params)
+        return (dw, None, None, None, None, *(dx if need else None for need in needs))
+
+
+def sum_current(terms, conv, mode):
+    if mode not in ("auto", "fused", "separate", "counted", "ordered"):
+        raise ValueError("add_backend must be auto, fused, counted, ordered or separate")
+    if conv.bias is not None:
+        raise ValueError("packed term convolution requires a bias-free filter")
+    if not isinstance(terms, (tuple, list)) or not terms:
+        raise ValueError("expected a nonempty sequence of packed spikes")
+    for x in terms:
+        if not isinstance(x, PackedSpikes):
+            raise TypeError("every term must be PackedSpikes")
+        if x.shape != terms[0].shape or x.device != terms[0].device:
+            raise ValueError("all terms must have matching shapes and devices")
+    first = terms[0]
+    _validate(first, conv.weight, None, 4)
+    geometry = _geometry(first.shape, conv.weight, conv.stride, conv.padding,
+                         conv.dilation, conv.groups)
+    eligible = (mode != "separate" and _supports(conv.weight, geometry, len(terms))
+                and use_cuda(conv.weight, conv.backend)
+                and hasattr(cuda_extension(), "packed_terms_cuda")
+                and hasattr(cuda_extension(), "packed_terms_dw_cuda"))
+    if mode == "ordered" and len(terms) > 1 and (
+            not eligible or not hasattr(cuda_extension(), "packed_ordered_cuda")):
+        raise RuntimeError("unsupported ordered packed ADD geometry or missing CUDA kernels")
+    if mode == "counted" and len(terms) > 1 and (
+            not eligible or not hasattr(cuda_extension(), "packed_counted_cuda")):
+        raise RuntimeError("unsupported counted packed ADD geometry or missing CUDA kernels")
+    if eligible:
+        physical = tuple(x._data for x in terms)
+        route = mode if mode in ("counted", "ordered") else True
+        # Preserve the exact choice across activation replay, even if the
+        # caller changes the schedule in between forward and backward.
+        return _Terms.apply(conv.weight, physical, first.shape, geometry, mode,
+                            *(x._carrier for x in terms)), route
+    if mode == "fused" and len(terms) > 1:
+        raise RuntimeError("unsupported packed ADD fusion geometry or missing CUDA kernels")
+    y = conv(first)
+    for x in terms[1:]:
+        y = y + conv(x)
+    return y, False
+
+
+def packed_terms_conv2d(terms, conv, *, add_backend="auto"):
+    """Convolve an exact additive shortcut. Output is one numeric current.
+
+    The terms have equal logical shapes. The supplied PackedConv2d is bias-free.
+    'auto' keeps packed per-term gating for unsupported shapes and CPU.
+    'ordered' changes the CUDA tile but retains the addition order of 'fused'.
+    'counted' requires CUDA for multiple streams. It combines coincident
+    bits before the FP32 update, so its rounding can differ from 'fused'.
+    """
+    return sum_current(terms, conv, add_backend)[0]

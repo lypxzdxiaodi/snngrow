@@ -1,0 +1,776 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "packed_terms_cuda.h"
+
+#include <ATen/ATen.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAGuard.h>
+#include <c10/cuda/CUDAStream.h>
+#include <cutlass/array.h>
+#include <cuda_runtime.h>
+
+#include <climits>
+#include <type_traits>
+
+namespace {
+
+constexpr int kThreads = 128;
+constexpr int kMaxTerms = 8;
+
+// Pass the pointers as launch arguments. No concatenation or device-side
+// pointer table is needed, including when capturing a CUDA graph.
+struct Terms {
+    const uint8_t* src[kMaxTerms];
+    int count, bytes, ci, co, h, w, ow, plane, out_plane, stride, filter;
+};
+
+// Count one gate, or three adjacent gates in separate 4-bit fields. Multiplying
+// the three bits by (1 + 8 + 64) scatters them into bit positions 0, 4 and 8.
+// Each field sums at most eight ones, so carries cannot cross between gates.
+template <bool Three>
+__device__ __forceinline__ unsigned gates(const Terms& p, int bit) {
+    const int b = bit >> 3, shift = bit & 7;
+    unsigned result = 0;
+    #pragma unroll
+    for (int t = 0; t < kMaxTerms; ++t) {
+        if (t >= p.count) break;
+        const auto* data = p.src[t];
+        unsigned word = data[b];
+        if (Three && shift >= 6 && b + 1 < p.bytes) word |= unsigned(data[b + 1]) << 8;
+        word >>= shift;
+        result += Three ? ((word & 7u) * 73u & 0x111u) : (word & 1u);
+    }
+    return result;
+}
+
+template <int V>
+using Fragment = cutlass::AlignedArray<float, V>;
+
+// Bound each part of the sum at compile time. Most sparse warps never enter
+// the second group. Dense warps do not wait for a divergent per-lane loop,
+// and even non-dyadic FP32 weights retain the previous repeated-add order.
+template <int V, int Max = kMaxTerms>
+__device__ __forceinline__ void add(Fragment<V>& sum, const Fragment<V>& w, unsigned count) {
+    #pragma unroll
+    for (int j = 0; j < V; ++j) {
+        if (count) sum[j] += w[j];
+        if (count > 1) sum[j] += w[j];
+    }
+    if (count > 2) {
+        #pragma unroll
+        for (unsigned i = 2; i < Max; ++i) {
+            #pragma unroll
+            for (int j = 0; j < V; ++j)
+                if (count > i) sum[j] += w[j];
+        }
+    }
+}
+
+// On small feature maps a spatial tile leaves nearly all lanes idle.
+// Instead, split the dot product over a warp and share every gate across
+// two output channels. For 1x1 and 2x2 planes skip padded taps entirely.
+template <typename Scalar, int Taps>
+__global__ void channel_split(Terms p, const Scalar* __restrict__ w, float* __restrict__ out) {
+    const int warp = blockIdx.x * (kThreads / 32) + threadIdx.x / 32;
+    const int oc = (warp / p.out_plane) * 2;
+    if (oc >= p.co) return;
+    const int n = blockIdx.y, pos = warp % p.out_plane;
+    const int y = (pos / p.ow) * p.stride, x = (pos % p.ow) * p.stride;
+    const int lane = threadIdx.x % 32;
+    Fragment<2> sum;
+    sum.clear();
+    for (unsigned i = lane; i < unsigned(p.ci) * Taps; i += 32) {
+        const int c = i / Taps, tap = i % Taps;
+        int bit = (n * p.ci + c) * p.plane;
+        int f;
+        if (Taps == 1) {
+            bit += y * p.w + x;
+            f = p.filter == p.ci ? c : c * 9 + 4;
+        } else if (Taps == 4) {
+            bit += tap;
+            f = c * 9 + (1 - y + tap / 2) * 3 + (1 - x + tap % 2);
+        } else {
+            const int iy = y - 1 + tap / 3, ix = x - 1 + tap % 3;
+            if (unsigned(iy) >= unsigned(p.h) || unsigned(ix) >= unsigned(p.w)) continue;
+            bit += iy * p.w + ix;
+            f = i;
+        }
+        const unsigned count = gates<false>(p, bit);
+        if (!count) continue;
+        Fragment<2> filter;
+        filter[0] = float(w[oc * p.filter + f]);
+        filter[1] = oc + 1 < p.co ? float(w[(oc + 1) * p.filter + f]) : 0.f;
+        add<2>(sum, filter, count);
+    }
+    #pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        #pragma unroll
+        for (int d = 16; d; d >>= 1) sum[j] += __shfl_down_sync(0xffffffffu, sum[j], d);
+        if (lane == 0 && oc + j < p.co)
+            out[(n * p.co + oc + j) * p.out_plane + pos] = sum[j];
+    }
+}
+
+// The generic 8x8 output kernel splits C,R,S across a warp. Retain the
+// exact same lane indices and shuffle tree, but decode a packed input row
+// once for all eight output columns and reuse it across output channels.
+template <int Max, int Outputs, typename Scalar>
+__global__ void split_rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ out) {
+    constexpr int warps = kThreads / 32;
+    const int warp = blockIdx.x * warps + threadIdx.x / 32;
+    const int n = blockIdx.y, oc = (warp / 8) * Outputs, y = warp % 8;
+    const int lane = threadIdx.x % 32;
+    Fragment<Outputs> sum[8];
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) sum[j].clear();
+    #pragma unroll 1
+    for (unsigned i = lane; i < unsigned(p.filter); i += 32) {
+        const int c = i / 9, r = i % 9 / 3, s = i % 3;
+        const int iy = y * 2 - 1 + r;
+        if (unsigned(iy) >= 16) continue;
+        const int offset = (n * p.ci + c) * 16 + iy;
+        unsigned masks[Max];
+        #pragma unroll
+        for (int t = 0; t < Max; ++t) {
+            const unsigned bits = t < p.count ?
+                reinterpret_cast<const uint16_t*>(p.src[t])[offset] : 0u;
+            masks[t] = (bits << 1) >> s;
+        }
+        Fragment<Outputs> f;
+        #pragma unroll
+        for (int o = 0; o < Outputs; ++o) f[o] = float(w[(oc + o) * p.filter + i]);
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            #pragma unroll
+            for (int t = 0; t < Max; ++t) {
+                #pragma unroll
+                for (int o = 0; o < Outputs; ++o)
+                    if (masks[t] & (1u << (2 * j))) sum[j][o] += f[o];
+            }
+        }
+    }
+    #pragma unroll
+    for (int o = 0; o < Outputs; ++o) {
+        #pragma unroll
+        for (int d = 16; d; d >>= 1) {
+            #pragma unroll
+            for (int j = 0; j < 8; ++j)
+                sum[j][o] += __shfl_down_sync(0xffffffffu, sum[j][o], d);
+        }
+        if (!lane) {
+            Fragment<8> values;
+            #pragma unroll
+            for (int j = 0; j < 8; ++j) values[j] = sum[j][o];
+            reinterpret_cast<Fragment<8>*>(out)[(n * p.co + oc + o) * 8 + y] = values;
+        }
+    }
+}
+
+// Larger maps reuse each four-channel filter fragment across 128 outputs.
+// Only this tile of weights is staged, never patches of floating-point spikes.
+template <typename Scalar, int K>
+__global__ void spatial(Terms p, const Scalar* __restrict__ w, float* __restrict__ out,
+                        int tiles) {
+    constexpr int taps = K * K, step = 32 * taps;
+    __shared__ Fragment<4> filter[step];
+    const int oc = (blockIdx.x / tiles) * 4, n = blockIdx.y;
+    const int pos = (blockIdx.x % tiles) * kThreads + threadIdx.x;
+    const int y = (pos / p.ow) * p.stride, x = (pos % p.ow) * p.stride;
+    Fragment<4> sum;
+    sum.clear();
+    for (int first = 0; first < p.filter; ) {
+        const int size = min(step, p.filter - first);
+        for (int i = threadIdx.x; i < size; i += kThreads) {
+            Fragment<4> values;
+            #pragma unroll
+            for (int j = 0; j < 4; ++j)
+                values[j] = oc + j < p.co ? float(w[(oc + j) * p.filter + first + i]) : 0.f;
+            filter[i] = values;
+        }
+        __syncthreads();
+        if (pos < p.out_plane) {
+            int base = (n * p.ci + first / taps) * p.plane;
+            for (int i = 0; i < size; i += taps, base += p.plane) {
+                #pragma unroll
+                for (int r = 0; r < K; ++r) {
+                    const int iy = y - K / 2 + r;
+                    if (unsigned(iy) >= unsigned(p.h)) continue;
+                    const int bit = base + iy * p.w + max(x - K / 2, 0);
+                    unsigned row = gates<K == 3>(p, bit);
+                    // Exclude adjacent rows and tail bits at the two edges.
+                    if (K == 3 && !x) row <<= 4;
+                    if (K == 3 && x == p.w - 1) row &= 0xffu;
+                    #pragma unroll
+                    for (int s = 0; s < K; ++s)
+                        add<4>(sum, filter[i + r * K + s], (row >> (4 * s)) & 15u);
+                }
+            }
+        }
+        __syncthreads();
+        first += size;
+    }
+    if (pos < p.out_plane) {
+        #pragma unroll
+        for (int j = 0; j < 4; ++j)
+            if (oc + j < p.co) out[(n * p.co + oc + j) * p.out_plane + pos] = sum[j];
+    }
+}
+
+// A CTA covers a strip of output rows and up to sixteen output channels. Load
+// one packed word per source row, including the vertical halo, then
+// broadcast each OIHW fragment to the output pixels in every warp.
+template <typename Scalar, int Width, int Max, int S, int K, int Pixels, int Height, int Outputs>
+__global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ out) {
+    constexpr bool wide = Width == 32 && K == 3 && Outputs >= 8;
+    // The dual-stream ordered path shares one filter tile across the
+    // entire plane. Four adjacent pixels per thread leave 256 threads
+    // in a CTA. Each active bit contributes one FP32 addition.
+    constexpr bool full = Width == 32 && Height == 32 && K == 3 && Pixels == 4;
+    static_assert(!full || (S == 1 && Max == 2 && Outputs == 8));
+    // Long residual sums keep the bit planes separate. Smaller channel
+    // chunks cap shared memory while two pixels reuse each filter fragment.
+    constexpr bool many = Width >= 16 && K == 3 && (Max >= 4 || (Max == 3 && S == 1));
+    constexpr int chunk = many ? (Width == 16 ? 8 : 16) : (Outputs == 16 ? 16 : 32);
+    constexpr int taps = K * K, ow = Width / S;
+    // Keep four dense channels together even when the sparse-tile
+    // shortcut prevents automatic unrolling of the outer loop.
+    constexpr int group = Outputs == 16 ? 4 : 1;
+    constexpr int channel_unroll = many ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
+    // A 1x1 projection reads only the selected rows. Overlapping 3x3
+    // windows consume one shared strip instead of one patch per output.
+    constexpr int lines = K == 1 ? Height : (Height - 1) * S + K;
+    constexpr int streams = Width == 8 ? 1 : Max;
+    constexpr int threads = Height * ow / Pixels;
+    // Interleave the terms between two eight-output fragments. Sharing
+    // selectors across both keeps each gated add group short enough for
+    // predication, while preserving the order within every accumulator.
+    constexpr int fragment = Outputs == 16 ? 8 : Outputs;
+    constexpr int packs = Outputs / fragment;
+    __shared__ Fragment<fragment> filter[packs * chunk * taps];
+    __shared__ unsigned tile[streams][chunk * lines];
+    const int oc = blockIdx.y * Outputs, n = blockIdx.z;
+    const int tid = threadIdx.x, row = blockIdx.x * Height;
+    const int y = tid / (ow / Pixels), x = (tid * Pixels % ow) * S;
+    Fragment<Outputs> sum[Pixels];
+    #pragma unroll
+    for (int j = 0; j < Pixels; ++j) sum[j].clear();
+    if constexpr (full) {
+        // Keep a zero row at each end. The contiguous payload loads below
+        // only update the 32 interior words per channel, even across chunks.
+        if (tid < chunk) {
+            #pragma unroll
+            for (int t = 0; t < streams; ++t) {
+                tile[t][tid * lines] = tile[t][tid * lines + lines - 1] = 0;
+            }
+        }
+    }
+    for (int base = 0; base < p.ci; base += chunk) {
+        if (base) __syncthreads();
+        for (int i = tid; i < chunk * taps; i += threads) {
+            #pragma unroll
+            for (int q = 0; q < packs; ++q) {
+                Fragment<fragment> f;
+                #pragma unroll
+                for (int j = 0; j < fragment; ++j)
+                    f[j] = float(w[(oc + q * fragment + j) * p.filter + base * taps + i]);
+                filter[q * chunk * taps + i] = f;
+            }
+        }
+        bool occupied = false;
+        constexpr int input_lines = full ? Width : lines;
+        for (int i = tid; i < chunk * input_lines; i += threads) {
+            const int iy = K == 1 ? (row + i % lines) * S : row * S + i % lines - 1;
+            const int offset = ((n * p.ci + base + i / lines) * p.h) + iy;
+            if constexpr (full) {
+                const int src = (n * p.ci + base) * Width + i;
+                // Both streams gate the same weight. The union issues the first
+                // add and the intersection issues the second. Never scale the
+                // weight by the overlap count or change the order of taps.
+                const unsigned left = reinterpret_cast<const uint32_t*>(p.src[0])[src];
+                const unsigned right = reinterpret_cast<const uint32_t*>(p.src[1])[src];
+                const int dst = (i / Width) * lines + 1 + i % Width;
+                tile[0][dst] = left | right;
+                tile[1][dst] = left & right;
+            } else if constexpr (Width != 8) {
+                // Each stream remains an independent bit mask. All terms
+                // reuse the same widened weights, including under autocast.
+                #pragma unroll
+                for (int t = 0; t < streams; ++t) {
+                    unsigned bits = 0;
+                    // Streams above the actual count are zero padded. Never
+                    // dereference a missing input, including in graph replay.
+                    if ((!many || t < p.count) && unsigned(iy) < unsigned(p.h)) {
+                        if constexpr (Width == 32)
+                            bits = reinterpret_cast<const uint32_t*>(p.src[t])[offset];
+                        else
+                            bits = reinterpret_cast<const uint16_t*>(p.src[t])[offset];
+                    }
+                    tile[t][i] = bits;
+                    if constexpr (Outputs == 16)
+                        if (i == tid && bits) occupied = true;
+                }
+            } else {
+                // Expand a packed byte into eight 4-bit counters. Every term
+                // increments its active counters, with no cross-pixel carry.
+                unsigned counts = 0;
+                if (unsigned(iy) < unsigned(p.h)) {
+                    #pragma unroll
+                    for (int t = 0; t < Max; ++t) {
+                        if (t >= p.count) break;
+                        unsigned v = p.src[t][offset];
+                        v = (v | (v << 12)) & 0x000f000fu;
+                        v = (v | (v << 6)) & 0x03030303u;
+                        v = (v | (v << 3)) & 0x11111111u;
+                        counts += v;
+                    }
+                }
+                tile[0][i] = counts;
+            }
+        }
+        if constexpr (Outputs == 16) {
+            static_assert(wide && chunk * lines >= threads);
+            // Sample one group of rows per thread at the existing tile
+            // barrier. The vote only controls scheduling, never the value
+            // of a gate. Sparse tiles can skip both fragments at once.
+            const int active = __syncthreads_count(occupied);
+            if (active < 3 * threads / 4) {
+                #pragma unroll 2
+                for (int c = 0; c < chunk; ++c) {
+                    #pragma unroll
+                    for (int r = 0; r < K; ++r) {
+                        const int i = c * lines + y * S + r;
+                        #pragma unroll
+                        for (int s = 0; s < K; ++s) {
+                            #pragma unroll
+                            for (int j = 0; j < Pixels; ++j) {
+                                const unsigned tap = 1u << (j * S + s);
+                                const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                #pragma unroll
+                                for (int t = 0; t < streams; ++t) {
+                                    if (!(tile[t][i] & bit)) continue;
+                                    #pragma unroll
+                                    for (int q = 0; q < packs; ++q) {
+                                        const auto f = filter[(q * chunk + c) * taps + r * K + s];
+                                        #pragma unroll
+                                        for (int o = 0; o < fragment; ++o)
+                                            sum[j][q * fragment + o] += f[o];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+        } else {
+            __syncthreads();
+        }
+        #pragma unroll channel_unroll
+        for (int first = 0; first < chunk; first += group) {
+            #pragma unroll
+            for (int channel = 0; channel < group; ++channel) {
+                const int c = first + channel;
+                if constexpr (full) {
+                    // All lanes in this warp consume the same input channel.
+                    // If the three rows have no overlap in any lane, only
+                    // the first bit plane can contribute to this channel.
+                    const int top = c * lines + y;
+                    const unsigned overlap = tile[1][top] | tile[1][top + 1] | tile[1][top + 2];
+                    if (!__any_sync(0xffffffffu, overlap != 0)) {
+                        #pragma unroll
+                        for (int r = 0; r < K; ++r) {
+                            const unsigned bits = tile[0][top + r];
+                            #pragma unroll
+                            for (int s = 0; s < K; ++s) {
+                                const auto f = filter[c * taps + r * K + s];
+                                #pragma unroll
+                                for (int j = 0; j < Pixels; ++j) {
+                                    const unsigned tap = 1u << (j + s);
+                                    const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                    #pragma unroll
+                                    for (int o = 0; o < fragment; ++o)
+                                        if (bits & bit) sum[j][o] += f[o];
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                }
+                #pragma unroll
+                for (int r = 0; r < K; ++r) {
+                    const int i = c * lines + (K == 1 ? y : y * S + r);
+                    if constexpr (Width != 8) {
+                        unsigned masks[streams];
+                        #pragma unroll
+                        for (int t = 0; t < streams; ++t) {
+                            const unsigned bits = tile[t][i];
+                            if constexpr (wide)
+                                masks[t] = bits;
+                            else
+                                masks[t] = K == 1 ? bits >> x : (x ? bits >> (x - 1) : bits << 1);
+                        }
+                        #pragma unroll
+                        for (int s = 0; s < K; ++s) {
+                            #pragma unroll
+                            for (int q = 0; q < packs; ++q) {
+                                const auto f = filter[(q * chunk + c) * taps + r * K + s];
+                                #pragma unroll
+                                for (int j = 0; j < Pixels; ++j) {
+                                    // Reuse lane-local selectors across all
+                                    // channels, rows and streams. Padding at
+                                    // either edge gives a zero selector.
+                                    const unsigned tap = 1u << (j * S + s);
+                                    const unsigned bit = wide ? (x ? tap << (x - 1) : tap >> 1) : tap;
+                                    #pragma unroll
+                                    for (int t = 0; t < streams; ++t) {
+                                        #pragma unroll
+                                        for (int o = 0; o < fragment; ++o)
+                                            if (masks[t] & bit) sum[j][q * fragment + o] += f[o];
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        const unsigned counts = x ? tile[0][i] >> (4 * (x - 1)) : tile[0][i] << 4;
+                        #pragma unroll
+                        for (int s = 0; s < 3; ++s)
+                            add<4, Max>(sum[0], filter[c * 9 + r * 3 + s], (counts >> (4 * s)) & 15u);
+                    }
+                }
+            }
+        }
+    }
+    #pragma unroll
+    for (int o = 0; o < Outputs; ++o) {
+        Fragment<Pixels> f;
+        #pragma unroll
+        for (int j = 0; j < Pixels; ++j) f[j] = sum[j][o];
+        const int offset = ((n * p.co + oc + o) * ow + row + y) * ow + x / S;
+        reinterpret_cast<Fragment<Pixels>*>(out)[offset / Pixels] = f;
+    }
+}
+
+// Small planes share a tile of OIHW filters across multiple batch/time
+// samples. Keep all terms packed, including two 4x4 channels per word.
+template <int W, int S, int K, int Outputs, typename Scalar>
+__global__ void small_images(Terms p, const Scalar* __restrict__ w, float* __restrict__ out, int n) {
+    constexpr int ow = W / S, streams = S == 1 ? 2 : 3;
+    constexpr int pixels = ow == 8 ? 4 : 2;
+    constexpr int vectors = ow * ow / pixels, images = kThreads / vectors;
+    constexpr int chunk = 32, words = chunk * W * W / 32, taps = K * K;
+    // A one-word skew avoids same-bank reads of distinct images in a warp.
+    __shared__ uint32_t tile[streams][images][words + 1];
+    __shared__ Fragment<Outputs> filter[chunk * taps];
+    const int tid = threadIdx.x, oc = blockIdx.x * Outputs, batch = blockIdx.y * images;
+    const int sample = tid / vectors, v = tid % vectors;
+    const int y = v * pixels / ow * S, x = v * pixels % ow * S;
+    Fragment<Outputs> sum[pixels];
+    #pragma unroll
+    for (int j = 0; j < pixels; ++j) sum[j].clear();
+    for (int base = 0; base < p.ci; base += chunk) {
+        if (base) __syncthreads();
+        #pragma unroll
+        for (int i = tid; i < chunk * taps; i += kThreads) {
+            Fragment<Outputs> values;
+            #pragma unroll
+            for (int o = 0; o < Outputs; ++o)
+                values[o] = float(w[(oc + o) * p.filter + base * taps + i]);
+            filter[i] = values;
+        }
+        #pragma unroll
+        for (int i = tid; i < images * words; i += kThreads) {
+            const int b = i / words, index = i % words;
+            #pragma unroll
+            for (int t = 0; t < streams; ++t) {
+                const auto* src = reinterpret_cast<const uint32_t*>(p.src[t]);
+                tile[t][b][index] = batch + b < n
+                    ? src[((batch + b) * p.ci + base) / chunk * words + index] : 0u;
+            }
+        }
+        __syncthreads();
+        #pragma unroll 2
+        for (int c = 0; c < chunk; ++c) {
+            #pragma unroll
+            for (int r = 0; r < K; ++r) {
+                const int iy = y - K / 2 + r;
+                unsigned masks[streams];
+                #pragma unroll
+                for (int t = 0; t < streams; ++t) {
+                    const auto* image = tile[t][sample];
+                    unsigned line = 0;
+                    if (unsigned(iy) < W) {
+                        if constexpr (W == 16) {
+                            // Two rows per packed word. Eight samples share the
+                            // same 3x3 weight tile when downsampling to 8x8.
+                            const unsigned pair = image[c * 8 + iy / 2];
+                            line = (pair >> ((iy & 1) * 16)) & 0xffffu;
+                        } else if constexpr (W == 8)
+                            line = reinterpret_cast<const uint8_t*>(image)[c * 8 + iy];
+                        else
+                            line = (image[c / 2] >> ((c % 2) * 16 + iy * 4)) & 15u;
+                    }
+                    masks[t] = (line << (K / 2)) >> x;
+                }
+                #pragma unroll
+                for (int s = 0; s < K; ++s) {
+                    const auto f = filter[c * taps + r * K + s];
+                    #pragma unroll
+                    for (int j = 0; j < pixels; ++j) {
+                        const unsigned bit = 1u << (j * S + s);
+                        #pragma unroll
+                        for (int t = 0; t < streams; ++t) {
+                            #pragma unroll
+                            for (int o = 0; o < Outputs; ++o)
+                                if (masks[t] & bit) sum[j][o] += f[o];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (batch + sample >= n) return;
+    #pragma unroll
+    for (int o = 0; o < Outputs; ++o) {
+        Fragment<pixels> f;
+        #pragma unroll
+        for (int j = 0; j < pixels; ++j) f[j] = sum[j][o];
+        const int index = ((batch + sample) * p.co + oc + o) * vectors + v;
+        reinterpret_cast<Fragment<pixels>*>(out)[index] = f;
+    }
+}
+
+template <int W, int S, int K, int Outputs = 4, typename Scalar>
+void launch_small(Terms p, const Scalar* w, float* out, int n, cudaStream_t stream) {
+    constexpr int images = W / S == 8 ? 8 : 16;
+    const dim3 grid(p.co / Outputs, (n - 1) / images + 1);
+    small_images<W, S, K, Outputs><<<grid, kThreads, 0, stream>>>(p, w, out, n);
+}
+
+template <int Width, int Max, int S, int K, int Pixels, int Height, int Outputs = 4, typename Scalar>
+void launch_rows(Terms p, const Scalar* w, float* out, int n, cudaStream_t stream) {
+    constexpr int ow = Width / S;
+    static_assert(ow % Height == 0 && ow % Pixels == 0, "incomplete packed tile");
+    const dim3 grid(ow / Height, p.co / Outputs, n);
+    rows<Scalar, Width, Max, S, K, Pixels, Height, Outputs>
+        <<<grid, Height * ow / Pixels, 0, stream>>>(p, w, out);
+}
+
+template <int Width, int S, typename Scalar>
+void launch_many(Terms p, const Scalar* w, float* out, int n, cudaStream_t stream) {
+    constexpr int height = 16;
+    static_assert(Width / S >= height);
+    // Each specialization executes ordered, predicated FP32 additions.
+    // Only the last two bucket sizes may have one inactive bit plane.
+    if constexpr (S == 1) {
+        if (p.count == 3) {
+            launch_rows<Width, 3, S, 3, 2, height, 8>(p, w, out, n, stream);
+            return;
+        }
+    }
+    if (p.count == 4)
+        launch_rows<Width, 4, S, 3, 2, height, 8>(p, w, out, n, stream);
+    else if (p.count <= 6)
+        launch_rows<Width, 6, S, 3, 2, height, 8>(p, w, out, n, stream);
+    else
+        launch_rows<Width, 8, S, 3, 2, height, 8>(p, w, out, n, stream);
+}
+
+template <typename Scalar>
+void launch(const at::Tensor& weight, at::Tensor& result, Terms p, bool alternate) {
+    const auto* w = weight.data_ptr<Scalar>();
+    auto* out = result.data_ptr<float>();
+    const auto stream = c10::cuda::getCurrentCUDAStream();
+    const int n = result.size(0);
+    const bool full_tiles = p.h == p.w && p.ci % 32 == 0 && p.co % 4 == 0 && p.co / 4 <= 65535;
+    uintptr_t addresses = 0;
+    for (int t = 0; t < p.count; ++t) addresses |= reinterpret_cast<uintptr_t>(p.src[t]);
+    const bool wide = full_tiles && (p.w == 16 || p.w == 32) && addresses % (p.w / 8) == 0;
+    const bool small = full_tiles && n >= 32 && addresses % alignof(uint32_t) == 0;
+    // With enough samples and filters, each gate serves eight independent
+    // accumulators. The tap and term order for every output is unchanged.
+    const bool eight = n >= 64 && p.co >= 128 && p.co % 8 == 0;
+    // Only change tile dimensions for the original ordered kernels.
+    // Each output visits C,R,S,stream in exactly the same sequence with
+    // one FP32 addition per active bit. Never cross the split-K boundary.
+    if (alternate && wide && n >= 32 && p.co % 8 == 0 && p.count == 2 &&
+        p.stride == 1 && p.filter != p.ci) {
+        if (p.w == 32) {
+            // For reduced precision keep the old half-plane CTA on short
+            // batches where doubling the available blocks hides latency.
+            if (std::is_same_v<Scalar, float> || n * p.co >= 2048)
+                launch_rows<32, 2, 1, 3, 4, 32, 8>(p, w, out, n, stream);
+            else
+                launch_rows<32, 2, 1, 3, 4, 16, 8>(p, w, out, n, stream);
+        } else
+            launch_rows<16, 2, 1, 3, 4, 16, 8>(p, w, out, n, stream);
+    } else if (alternate && wide && n >= 32 && p.co % 8 == 0 && p.count == 3 &&
+               p.stride == 2) {
+        if (p.w == 32 && p.filter == p.ci)
+            launch_rows<32, 3, 2, 1, 2, 16, 8>(p, w, out, n, stream);
+        else if (p.w == 16 && p.filter == p.ci)
+            launch_rows<16, 3, 2, 1, 1, 8, 8>(p, w, out, n, stream);
+        else if (p.w == 32)
+            launch_rows<32, 3, 2, 3, 2, 16, 8>(p, w, out, n, stream);
+        // A CTA handles eight samples and eight filters. Keep the smaller
+        // tile below 128 CTAs or without four-byte aligned input rows.
+        else if (small && n * p.co >= 8192)
+            launch_small<16, 2, 3, 8>(p, w, out, n, stream);
+        else
+            launch_rows<16, 3, 2, 3, 2, 8, 8>(p, w, out, n, stream);
+    } else if (alternate && wide && n >= 32 && p.co % 8 == 0 &&
+               p.count >= 3 && p.filter != p.ci) {
+        if (p.w == 32 && p.stride == 1)
+            launch_many<32, 1>(p, w, out, n, stream);
+        else if (p.w == 32)
+            launch_many<32, 2>(p, w, out, n, stream);
+        else if (p.stride == 1)
+            launch_many<16, 1>(p, w, out, n, stream);
+        else {
+            const dim3 grid((p.co / 8) * 2, n);
+            if (p.count == 4)
+                split_rows<4, 8><<<grid, kThreads, 0, stream>>>(p, w, out);
+            else if (p.count <= 6)
+                split_rows<6, 8><<<grid, kThreads, 0, stream>>>(p, w, out);
+            else
+                split_rows<8, 8><<<grid, kThreads, 0, stream>>>(p, w, out);
+        }
+    } else if (alternate && small && p.co % 8 == 0 && p.count == 2 && p.stride == 1 &&
+               p.filter != p.ci && (p.w == 8 || p.w == 4)) {
+        if (p.w == 8)
+            launch_small<8, 1, 3, 8>(p, w, out, n, stream);
+        else
+            launch_small<4, 1, 3, 8>(p, w, out, n, stream);
+    } else if (alternate && small && p.co % 8 == 0 && p.w == 8 && p.count == 3 &&
+               p.stride == 2 && p.filter == p.ci) {
+        launch_small<8, 2, 1, 8>(p, w, out, n, stream);
+    } else if (wide && p.count == 2 && p.stride == 1 && p.filter != p.ci && (p.w == 32 || n >= 32)) {
+        if (p.w == 16 && eight)
+            launch_rows<16, 2, 1, 3, 2, 16, 8>(p, w, out, n, stream);
+        else if (p.w == 16)
+            launch_rows<16, 2, 1, 3, 2, 16>(p, w, out, n, stream);
+        else if (n >= 64 && n <= 128 && p.co >= 64 && p.co % 16 == 0)
+            launch_rows<32, 2, 1, 3, 2, 8, 16>(p, w, out, n, stream);
+        else if (n >= 64 && p.co >= 64 && p.co % 8 == 0)
+            launch_rows<32, 2, 1, 3, 4, 16, 8>(p, w, out, n, stream);
+        else if (n >= 32)
+            launch_rows<32, 2, 1, 3, 4, 16>(p, w, out, n, stream);
+        else
+            launch_rows<32, 2, 1, 3, 2, 8>(p, w, out, n, stream);
+    } else if (wide && p.count == 3 && p.stride == 2 && n >= 32) {
+        if (p.w == 32 && p.filter == p.ci)
+            launch_rows<32, 3, 2, 1, 2, 16>(p, w, out, n, stream);
+        else if (p.w == 32 && eight && n <= 128 && p.co % 16 == 0)
+            launch_rows<32, 3, 2, 3, 1, 16, 16>(p, w, out, n, stream);
+        else if (p.w == 32 && eight)
+            launch_rows<32, 3, 2, 3, 2, 16, 8>(p, w, out, n, stream);
+        else if (p.w == 32)
+            launch_rows<32, 3, 2, 3, 2, 16>(p, w, out, n, stream);
+        else if (p.filter == p.ci)
+            launch_rows<16, 3, 2, 1, 1, 8>(p, w, out, n, stream);
+        else if (eight)
+            launch_rows<16, 3, 2, 3, 1, 8, 8>(p, w, out, n, stream);
+        else
+            launch_rows<16, 3, 2, 3, 1, 8>(p, w, out, n, stream);
+    } else if (small && p.count == 2 && p.stride == 1 && p.filter != p.ci &&
+               (p.w == 8 || p.w == 4)) {
+        if (p.w == 8)
+            launch_small<8, 1, 3>(p, w, out, n, stream);
+        else
+            launch_small<4, 1, 3>(p, w, out, n, stream);
+    } else if (small && p.count == 3 && p.stride == 2 && p.w == 8) {
+        if (p.filter == p.ci)
+            launch_small<8, 2, 1>(p, w, out, n, stream);
+        else if (eight && p.co >= 512)
+            launch_small<8, 2, 3, 8>(p, w, out, n, stream);
+        else
+            launch_small<8, 2, 3>(p, w, out, n, stream);
+    } else if (full_tiles && p.stride == 1 && p.filter != p.ci && p.w == 8 && p.count >= 4 &&
+               p.ci >= 128 && n * p.co >= 1024) {
+        if (p.count <= 6)
+            launch_rows<8, 6, 1, 3, 1, 8>(p, w, out, n, stream);
+        else
+            launch_rows<8, 8, 1, 3, 1, 8>(p, w, out, n, stream);
+    } else if (p.out_plane <= 64) {
+        constexpr int warps = kThreads / 32;
+        const int count = ((p.co - 1) / 2 + 1) * p.out_plane;
+        const dim3 grid((count - 1) / warps + 1, result.size(0));
+        if (p.filter == p.ci || p.plane == 1)
+            channel_split<Scalar, 1><<<grid, kThreads, 0, stream>>>(p, w, out);
+        else if (p.h == 2 && p.w == 2)
+            channel_split<Scalar, 4><<<grid, kThreads, 0, stream>>>(p, w, out);
+        else
+            channel_split<Scalar, 9><<<grid, kThreads, 0, stream>>>(p, w, out);
+    } else {
+        const int tiles = (p.out_plane - 1) / kThreads + 1;
+        const dim3 grid(tiles * ((p.co - 1) / 4 + 1), result.size(0));
+        if (p.filter == p.ci)
+            spatial<Scalar, 1><<<grid, kThreads, 0, stream>>>(p, w, out, tiles);
+        else
+            spatial<Scalar, 3><<<grid, kThreads, 0, stream>>>(p, w, out, tiles);
+    }
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+}  // namespace
+
+static at::Tensor ordered_impl(
+    std::vector<at::Tensor> data, const at::Tensor& weight,
+    const std::vector<int64_t>& shape, const std::vector<int64_t>& stride,
+    const std::vector<int64_t>& padding, const std::vector<int64_t>& dilation, int64_t groups, bool alternate) {
+    TORCH_CHECK(data.size() >= 2 && data.size() <= kMaxTerms, "expected 2-8 packed ADD terms");
+    TORCH_CHECK(weight.is_cuda() && weight.dim() == 4 && weight.layout() == at::kStrided &&
+                (weight.scalar_type() == at::kFloat || weight.scalar_type() == at::kHalf ||
+                 weight.scalar_type() == at::kBFloat16), "expected FP32, FP16 or BF16 CUDA OIHW");
+    TORCH_CHECK(shape.size() == 4 && shape[0] >= 0 && shape[0] <= 65535 &&
+                shape[1] == weight.size(1) && weight.size(0) > 0 && shape[1] > 0 &&
+                shape[2] > 0 && shape[3] > 0 && groups == 1, "invalid packed ADD NCHW or groups");
+    const auto k = weight.size(2);
+    TORCH_CHECK((k == 1 || k == 3) && weight.size(3) == k &&
+                stride.size() == 2 && (stride[0] == 1 || stride[0] == 2) && stride[0] == stride[1] &&
+                padding.size() == 2 && padding[0] == k / 2 && padding[1] == k / 2 &&
+                dilation.size() == 2 && dilation[0] == 1 && dilation[1] == 1,
+                "packed ADD requires 1x1 or 3x3, same padding, stride 1/2, dilation 1");
+    TORCH_CHECK(weight.numel() <= INT_MAX && shape[2] <= INT_MAX / shape[3],
+                "packed ADD filter or plane too large");
+    Terms p{};
+    p.count = data.size();
+    p.ci = shape[1]; p.co = weight.size(0);
+    p.h = shape[2]; p.w = shape[3]; p.stride = stride[0];
+    const int n = shape[0], oh = (p.h - 1) / p.stride + 1;
+    p.ow = (p.w - 1) / p.stride + 1;
+    p.plane = p.h * p.w;
+    p.out_plane = oh * p.ow;
+    p.filter = p.ci * k * k;
+    TORCH_CHECK(int64_t(n) * p.ci <= INT_MAX / p.plane &&
+                int64_t(n) * p.co <= INT_MAX / p.out_plane, "packed ADD requires 32-bit indexing");
+    const int bits = n * p.ci * p.plane;
+    p.bytes = bits / 8 + (bits % 8 != 0);
+    for (int t = 0; t < p.count; ++t) {
+        const auto& x = data[t];
+        TORCH_CHECK(x.device() == weight.device() && x.layout() == at::kStrided &&
+                    x.dim() == 1 && x.scalar_type() == at::kByte && x.is_contiguous() &&
+                    !x.is_neg() && x.numel() == p.bytes, "expected matching flat contiguous CUDA bytes");
+        p.src[t] = x.data_ptr<uint8_t>();
+    }
+    const c10::cuda::CUDAGuard guard(weight.device());
+    auto out = at::empty({n, p.co, oh, p.ow}, weight.options().dtype(at::kFloat));
+    if (!n) return out;
+    const auto w = weight.resolve_neg().contiguous();
+    if (w.scalar_type() == at::kFloat) launch<float>(w, out, p, alternate);
+    else if (w.scalar_type() == at::kHalf) launch<at::Half>(w, out, p, alternate);
+    else launch<at::BFloat16>(w, out, p, alternate);
+    return out;
+}
+
+at::Tensor packed_terms_cuda(
+    std::vector<at::Tensor> data, const at::Tensor& weight,
+    std::vector<int64_t> shape, std::vector<int64_t> stride,
+    std::vector<int64_t> padding, std::vector<int64_t> dilation, int64_t groups) {
+    return ordered_impl(data, weight, shape, stride, padding, dilation, groups, false);
+}
+
+at::Tensor packed_ordered_cuda(
+    std::vector<at::Tensor> data, const at::Tensor& weight,
+    std::vector<int64_t> shape, std::vector<int64_t> stride,
+    std::vector<int64_t> padding, std::vector<int64_t> dilation, int64_t groups) {
+    return ordered_impl(data, weight, shape, stride, padding, dilation, groups, true);
+}

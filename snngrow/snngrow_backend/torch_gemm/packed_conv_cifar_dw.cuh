@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+// Included after packed_conv_tiles.cuh. Keep the accumulation order of
+// tiled_dw (16/32), strip_dw (8) and conv_dw (stride two or width 4).
+// The only real-valued operand read by these kernels is the output gradient.
+namespace cifar_dw {
+
+template <int W>
+using Row = std::conditional_t<W == 32, uint32_t,
+            std::conditional_t<W == 16, uint16_t, uint8_t>>;
+
+// All images in a lane have the same spatial offset. Keep two adjacent
+// input and two output channels live so each filter bit and its dY vector
+// are consumed twice. Use the original spatial partition and warp order.
+template <int W>
+__global__ void same(const Row<W>* __restrict__ data,
+                     const Pixels<W / 8>* __restrict__ grad, float* __restrict__ dw, Conv p) {
+    constexpr int V = W / 8;
+    const int tid = threadIdx.x;
+    const int ic = 2 * blockIdx.x, oc = 2 * blockIdx.y;
+    const int x = tid % 8 * V;
+    float sums[2][2][9] = {};
+    for (int y = tid / 8; y < W; y += kThreads / 8) {
+        #pragma unroll 1
+        for (int n = 0; n < p.n; ++n) {
+            const int v = ((n * p.co + oc) * W + y) * 8 + tid % 8;
+            const Pixels<V> g[2] = {grad[v], grad[v + W * 8]};
+            #pragma unroll
+            for (int i = 0; i < 2; ++i) {
+                const Row<W>* row = data + (n * p.ci + ic + i) * W + y;
+                #pragma unroll
+                for (int r = 0; r < 3; ++r) {
+                    const Row<W> line = unsigned(y + r - 1) < W ? row[r - 1] : 0;
+                    const unsigned gates = row_window(line, x);
+                    #pragma unroll
+                    for (int s = 0; s < 3; ++s) {
+                        #pragma unroll
+                        for (int j = 0; j < V; ++j) {
+                            if (gates & (1u << (s+j))) {
+                                #pragma unroll
+                                for (int o = 0; o < 2; ++o)
+                                    sums[o][i][3*r+s] += g[o].value[j];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    __shared__ float partial[kWarps][36];
+    #pragma unroll
+    for (int j = 0; j < 36; ++j) {
+        const float reduced = warp_sum(sums[j / 18][j / 9 % 2][j % 9]);
+        if (tid % 32 == 0) partial[tid / 32][j] = reduced;
+    }
+    __syncthreads();
+    if (tid < 36) {
+        float total = 0;
+        #pragma unroll
+        for (int w = 0; w < kWarps; ++w) total += partial[w][tid];
+        dw[((oc + tid / 18) * p.ci + ic) * 9 + tid % 18] = total;
+    }
+}
+
+template <int W>
+void launch_same(const uint8_t* data, const float* grad, float* dw, Conv p, cudaStream_t stream) {
+    same<W><<<dim3(p.ci / 2, p.co / 2), kThreads, 0, stream>>>(
+        reinterpret_cast<const Row<W>*>(data),
+        reinterpret_cast<const Pixels<W / 8>*>(grad), dw, p);
+}
+
+// One lane holds four neighboring output derivatives on width 8. The
+// original strip reduction has only 16 live lanes per filter. Pack eight
+// independent filters into the CTA and reduce each in its own half warp.
+__global__ void plane8(const uint64_t* __restrict__ bits,
+                       const Pixels<4>* __restrict__ grad, float* __restrict__ dw, Conv p) {
+    const int tid = threadIdx.x;
+    const int ic = blockIdx.x * 8 + tid / 16, oc = blockIdx.y;
+    const int y = (tid % 16) / 2, x = (tid % 2) * 4;
+    float acc[9] = {};
+    #pragma unroll 2
+    for (int n = 0; n < p.n; ++n) {
+        const uint64_t plane = bits[n * p.ci + ic];
+        const auto g = grad[(n * p.co + oc) * 16 + (tid % 16)];
+        #pragma unroll
+        for (int r = 0; r < 3; ++r) {
+            const int row = y + r - 1;
+            const unsigned line = unsigned(row) < 8u ? unsigned(plane >> (row * 8)) & 255u : 0u;
+            const unsigned gates = (line << 1) >> x;
+            #pragma unroll
+            for (int s = 0; s < 3; ++s) {
+                #pragma unroll
+                for (int j = 0; j < 4; ++j)
+                    if (gates & (1u << (j + s))) acc[r * 3 + s] += g.value[j];
+            }
+        }
+    }
+    #pragma unroll
+    for (int tap = 0; tap < 9; ++tap) {
+        float a = acc[tap];
+        #pragma unroll
+        for (int d = 8; d; d >>= 1)
+            a += __shfl_down_sync(0xffffffffu, a, d, 16);
+        if (tid % 16 == 0) dw[(oc * p.ci + ic) * 9 + tap] = a;
+    }
+}
+
+// Fuse the nine independent spatial scans in the generic backward path.
+// On projection layers (K=1), share each dY across four input channels.
+template <int W, int S, int K>
+__global__ void spatial(const uint8_t* __restrict__ bits, const float* __restrict__ grad,
+                        float* __restrict__ dw, Conv p) {
+    constexpr int side = W / S;
+    constexpr int pixels = side * side;
+    constexpr int step = pixels >= kThreads ? 1 : kThreads / pixels;
+    constexpr int inputs = K == 1 ? 4 : 1;
+    constexpr int outputs = K == 3 ? 4 : 1;
+    constexpr int taps = inputs * K * K * outputs;
+    const int tid = threadIdx.x;
+    const int ic = blockIdx.x * inputs, oc = blockIdx.y * outputs;
+    float acc[taps] = {};
+    #pragma unroll
+    for (int pos = tid % pixels; pos < pixels; pos += kThreads) {
+        const int y = pos / side * S, x = pos % side * S;
+        #pragma unroll 2
+        for (int n = tid / pixels; n < p.n; n += step) {
+            float dy[outputs];
+            #pragma unroll
+            for (int o = 0; o < outputs; ++o)
+                dy[o] = grad[(n * p.co + oc + o) * pixels + pos];
+            #pragma unroll
+            for (int i = 0; i < inputs; ++i) {
+                const int plane = n * p.ci + ic + i;
+                #pragma unroll
+                for (int r = 0; r < K; ++r) {
+                    const int yy = y + r - K / 2;
+                    unsigned line = 0;
+                    if (unsigned(yy) < W) {
+                        if constexpr (W == 4)
+                            line = (reinterpret_cast<const uint16_t*>(bits)[plane] >> (4 * yy)) & 15u;
+                        else
+                            line = reinterpret_cast<const Row<W>*>(bits)[plane * W + yy];
+                    }
+                    // Keep column 31 in the high half of the shifted window.
+                    const unsigned gates = K == 3 ? row_window(line, x) : line >> x;
+                    #pragma unroll
+                    for (int s = 0; s < K; ++s)
+                        if (gates & (1u << s)) {
+                            #pragma unroll
+                            for (int o = 0; o < outputs; ++o)
+                                acc[(o * inputs + i) * K * K + r * K + s] += dy[o];
+                        }
+                }
+            }
+        }
+    }
+    __shared__ float partial[kWarps][taps];
+    #pragma unroll
+    for (int t = 0; t < taps; ++t) {
+        const float reduced = warp_sum(acc[t]);
+        if (tid % 32 == 0) partial[tid / 32][t] = reduced;
+    }
+    __syncthreads();
+    if (tid < taps) {
+        static_assert(kWarps == 4, "match the generic warp tree");
+        const float sum = (partial[0][tid] + partial[2][tid]) +
+                          (partial[1][tid] + partial[3][tid]);
+        constexpr int block = inputs * K * K;
+        dw[((oc + tid / block) * p.ci + ic) * K * K + tid % block] = sum;
+    }
+}
+
+template <int W>
+void downsample(const uint8_t* data, const float* grad, float* dw, Conv p, cudaStream_t stream) {
+    if (p.kh == 3)
+        spatial<W, 2, 3><<<dim3(p.ci, p.co / 4), kThreads, 0, stream>>>(data, grad, dw, p);
+    else
+        spatial<W, 2, 1><<<dim3(p.ci / 4, p.co), kThreads, 0, stream>>>(data, grad, dw, p);
+}
+
+// In a warp reduction the upper partner lanes normally become idle. Give
+// them the second half of the taps instead. A pair of lanes exchanges one
+// value per tap pair, and each keeps the sum for its own tap. The sequence
+// of additions for a given tap still pairs lanes 16, 8, 4, 2, 1 apart.
+template <int Span, int Delta = Span>
+__device__ __forceinline__ float fold(float* acc, int lane) {
+    const bool upper = (lane & Delta) != 0;
+    #pragma unroll
+    for (int j = 0; j < Span; ++j) {
+        const float a = acc[j], b = acc[j + Span];
+        const float send = upper ? a : b;
+        const float peer = __shfl_xor_sync(0xffffffffu, send, Delta);
+        acc[j] = (upper ? b : a) + peer;
+    }
+    if constexpr (Span > 1) return fold<Span / 2, Delta / 2>(acc, lane);
+    else return acc[0];
+}
+
+// Each lane uses one 4x4 output position throughout the batch. Read one
+// complete packed input plane and align its top-left tap to bit zero. For
+// W=4 a zero-extended halfword supplies vertical padding. At W=8 stride 2
+// only the top and left boundaries can intersect padding.
+template <int W>
+__device__ __forceinline__ unsigned window(const uint8_t* bits, int plane, int pos) {
+    if constexpr (W == 4) {
+        const unsigned v = reinterpret_cast<const uint16_t*>(bits)[plane];
+        const unsigned mask = pos % 4 == 0 ? 0x666u : pos % 4 == 3 ? 0x333u : 0x777u;
+        return ((v << 5) >> pos) & mask;
+    } else {
+        const auto v = reinterpret_cast<const uint64_t*>(bits)[plane];
+        const int center = (pos / 4) * 16 + (pos % 4) * 2;
+        const unsigned mask = pos % 4 == 0 ? 0x060606u : 0x070707u;
+        return unsigned(center < 9 ? v << (9 - center) : v >> (center - 9)) & mask;
+    }
+}
+
+template <int W>
+__global__ void small(const uint8_t* __restrict__ bits, const float* __restrict__ grad,
+                      float* __restrict__ dw, Conv p) {
+    using Tile = cutlass::gemm::GemmShape<4, 16, 8>;
+    static_assert(kThreads == Tile::kN * Tile::kK && kWarps == 4);
+    const int tid = threadIdx.x, lane = tid % 32, pos = tid % Tile::kN;
+    const int ic = blockIdx.x, oc = blockIdx.y * Tile::kM;
+    float acc[36] = {};
+    #pragma unroll 2
+    for (int n = tid / Tile::kN; n < p.n; n += Tile::kK) {
+        const unsigned mask = window<W>(bits, n * p.ci + ic, pos);
+        float g[Tile::kM];
+        #pragma unroll
+        for (int o = 0; o < Tile::kM; ++o) g[o] = grad[(n * p.co + oc + o) * Tile::kN + pos];
+        #pragma unroll
+        for (int t = 0; t < 9; ++t) {
+            if (mask & (1u << (t / 3 * W + t % 3))) {
+                #pragma unroll
+                for (int o = 0; o < Tile::kM; ++o) acc[o * 9 + t] += g[o];
+            }
+        }
+    }
+    // 32 main taps use 31 shuffles. The four remaining taps use three
+    // exchanges plus a regular eight-lane reduction for each partition.
+    __shared__ float partial[kWarps][36];
+    partial[tid / 32][lane] = fold<16>(acc, lane);
+    float last = fold<2, 16>(acc + 32, lane);
+    #pragma unroll
+    for (int d = 4; d; d >>= 1) last += __shfl_down_sync(0xffffffffu, last, d, 8);
+    if (lane % 8 == 0) partial[tid / 32][32 + lane / 8] = last;
+    __syncthreads();
+    if (tid < 36) {
+        const float sum = (partial[0][tid] + partial[2][tid]) +
+                          (partial[1][tid] + partial[3][tid]);
+        dw[((oc + tid / 9) * p.ci + ic) * 9 + tid % 9] = sum;
+    }
+}
+
+bool launch(const uint8_t* data, const float* grad, float* dw, Conv p) {
+    if (p.n < 16 || p.n > 65535 || p.ci_group != p.ci || p.ci < 32 || p.ci % 8 ||
+        p.co < 32 || p.co % 4 || p.co > 65535 || p.h != p.w || p.kh != p.kw ||
+        (p.kh != 1 && p.kh != 3) || p.py != p.kh / 2 || p.px != p.py ||
+        p.sy != p.sx || p.dy != 1 || p.dx != 1 ||
+        int64_t(p.n) * p.ci * p.plane > INT_MAX ||
+        int64_t(p.n) * p.co * p.out_plane > INT_MAX ||
+        int64_t(p.co) * p.filter > INT_MAX || reinterpret_cast<uintptr_t>(data) % 8)
+        return false;
+    const cudaStream_t stream = c10::cuda::getCurrentCUDAStream();
+    if (p.kh == 3 && ((p.w == 4 && p.sy == 1) || (p.w == 8 && p.sy == 2))) {
+        const dim3 grid(p.ci, p.co / 4);
+        if (p.w == 4) small<4><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+        else small<8><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+    } else if (p.sy == 1 && p.kh == 3 && (p.w == 32 || p.w == 16) &&
+        reinterpret_cast<uintptr_t>(grad) % alignof(Pixels<4>) == 0) {
+        auto fn = p.w == 32 ? launch_same<32> : launch_same<16>;
+        fn(data, grad, dw, p, stream);
+    } else if (p.sy == 2 && (p.w == 32 || p.w == 16 || p.w == 8)) {
+        auto fn = p.w == 32 ? downsample<32> : p.w == 16 ? downsample<16> : downsample<8>;
+        fn(data, grad, dw, p, stream);
+    } else if (p.sy == 1 && p.kh == 3 && p.w == 8 &&
+               reinterpret_cast<uintptr_t>(grad) % alignof(Pixels<4>) == 0) {
+        plane8<<<dim3(p.ci / 8, p.co), kThreads, 0, stream>>>(
+            reinterpret_cast<const uint64_t*>(data), reinterpret_cast<const Pixels<4>*>(grad),
+            dw, p);
+    } else {
+        return false;
+    }
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return true;
+}
+
+}  // namespace cifar_dw

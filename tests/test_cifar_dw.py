@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Packed dW retains the reduction tree used before the CIFAR dispatch."""
+import pytest
+import torch
+
+from snngrow.experimental import PackedSpikes, packed_conv2d
+from snngrow.experimental._backend import cuda_extension
+
+
+pytestmark = pytest.mark.skipif(
+    not torch.cuda.is_available() or cuda_extension() is None, reason="needs packed CUDA")
+
+
+@pytest.mark.parametrize("w,s,k", [
+    (32, 2, 3), (32, 2, 1), (16, 2, 3), (16, 2, 1), (8, 2, 3), (8, 2, 1),
+    (32, 1, 3), (16, 1, 3), (8, 1, 3), (4, 1, 3),
+])
+@pytest.mark.parametrize("n", [16, 35, 64])
+def test_packed_gradient_tiles(w, s, k, n):
+    with torch.cuda.stream(torch.cuda.Stream()):
+        generator = torch.Generator(device="cuda").manual_seed(433 + n)
+        x = torch.rand(n, 40, w, w, device="cuda", generator=generator) < .47
+        x[::9].zero_()
+        x[1::9].fill_(True)
+        x[2::9].zero_()
+        x[2::9, :, -1, -1] = True
+        x[2::9, :, 0, 0] = True
+        spikes = PackedSpikes.from_bool(x)
+        data = spikes.payload
+        offset = torch.empty(data.numel() + 1, device="cuda", dtype=torch.uint8)[1:]
+        offset.copy_(data)
+        dy = torch.randn(n, 40, w // s, w // s, generator=generator, device="cuda")
+        op = cuda_extension().packed_conv2d_dw_cuda
+        args = (x.shape, (k, k), (s, s), (k // 2, k // 2), (1, 1), 1)
+        # An extra output plane forces the previous reduction tree. For
+        # smaller maps also check the unaligned byte fallback.
+        prior = op(data, torch.cat([dy, dy[:, :1]], 1), *args)[:40]
+        torch.testing.assert_close(op(data, dy, *args), prior, rtol=0, atol=0)
+        if w <= 8 or s == 2:
+            torch.testing.assert_close(op(offset, dy, *args), prior, rtol=0, atol=0)
+        # Exact integer data also cross-checks all horizontal and vertical boundaries.
+        dy = dy.round()
+        weight = torch.zeros(40, 40, k, k, device="cuda", requires_grad=True)
+        current = packed_conv2d(spikes, weight, stride=s, padding=k // 2)
+        result, = torch.autograd.grad(current, weight, dy)
+        reference = torch.nn.grad.conv2d_weight(x.float(), weight.shape, dy, stride=s,
+                                                padding=k // 2)
+        torch.testing.assert_close(result, reference, rtol=0, atol=0)
+
+
+def test_nonfinite_gradient_off_spike_and_graph_replay():
+    with torch.cuda.stream(torch.cuda.Stream()):
+        op = cuda_extension().packed_conv2d_dw_cuda
+        args = ((16, 32, 32, 32), (3, 3), (2, 2), (1, 1), (1, 1), 1)
+        data = torch.zeros(16 * 32 * 128, device="cuda", dtype=torch.uint8)
+        dy = torch.full((16, 32, 16, 16), float("nan"), device="cuda")
+        assert not op(data, dy, *args).count_nonzero().item()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            out = op(data, dy, *args)
+        dy.fill_(1)
+        data.view(16, 32, 128)[:, :, -1] = 128
+        graph.replay()
+        expected = torch.zeros_like(out)
+        expected[:, :, 2, 2] = 16
+        torch.testing.assert_close(out, expected, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("w,ci,co,batch", [
+    (4, 512, 512, 64), (8, 256, 512, 64), (4, 32, 36, 17), (8, 32, 36, 23),
+])
+def test_small_maps_exact_warp_reduction(w, ci, co, batch):
+    rng = torch.Generator(device="cuda").manual_seed(437)
+    shape = (batch, ci, w, w)
+    events = torch.rand(shape, device="cuda", generator=rng) < .35
+    events[0::7].zero_()
+    events[1::7].fill_(True)
+    # Include the final source bit of each plane, bit 63 on 8x8 inputs.
+    events[2::7].zero_()
+    events[2::7, :, -1, -1] = True
+    raw = PackedSpikes.from_bool(events).payload
+    offset = torch.cat((raw[:1], raw))[1:]
+    dy = torch.randn((batch, co, 4, 4, 2), device="cuda", generator=rng)[..., 1]
+    # Vary magnitudes within each 8-image reduction stripe so rounding is
+    # sensitive to reassociation. A sliced byte buffer forces generic dW.
+    dy[1::3].mul_(4096)
+    args = (dy, shape, (3, 3), (w // 4,) * 2, (1, 1), (1, 1), 1)
+    op = cuda_extension().packed_conv2d_dw_cuda
+    got = op(raw, *args)
+    ref = op(offset, *args)
+    assert torch.equal(got.view(torch.int32), ref.view(torch.int32))

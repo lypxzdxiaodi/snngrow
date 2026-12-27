@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "packed_temporal_cuda.h"
+
+#include <ATen/ATen.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAGuard.h>
+#include <c10/cuda/CUDAStream.h>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr int threads = 256;
+
+struct Config {
+    int64_t steps, frame, channels, spatial;
+    float threshold, rest;
+    bool decay, hard;
+};
+
+Config config(const at::Tensor& x, bool decay, double threshold, std::optional<double> reset) {
+    TORCH_CHECK(x.is_cuda() && x.layout() == at::kStrided && x.scalar_type() == at::kFloat,
+                "expected strided FP32 CUDA current or pre-reset voltage");
+    TORCH_CHECK(x.dim() >= 3 && x.size(0) && x.size(2), "expected [T,N,C,...], T,C > 0");
+    const float rest = reset.value_or(0.);
+    TORCH_CHECK(std::isfinite(float(threshold)) && std::isfinite(rest),
+                "invalid threshold or reset voltage");
+    const int64_t frame = x.numel() / x.size(0);
+    return {x.size(0), frame, x.size(2), frame ? frame / x.size(1) / x.size(2) : 0,
+            float(threshold), rest, decay, reset.has_value()};
+}
+
+at::Tensor operand(const at::Tensor& x, const std::optional<at::Tensor>& y, at::IntArrayRef shape) {
+    if (!y) return {};
+    TORCH_CHECK(y->device() == x.device() && y->layout() == at::kStrided &&
+                y->scalar_type() == at::kFloat && y->sizes() == shape,
+                "expected FP32 operand of shape ", shape, " on ", x.device());
+    return y->resolve_neg().contiguous();
+}
+
+float* ptr(const at::Tensor& t) {
+    return t.defined() && t.numel() ? t.data_ptr<float>() : nullptr;
+}
+
+__device__ __forceinline__ float sigmoid(float x) {
+    return 1.f / (1.f + expf(-x));
+}
+
+__device__ __forceinline__ bool advance(float& prev, float x, const float* w, float k,
+                                        Config p, float* voltage, float* slope) {
+    float u;
+    if (!w) {
+        u = prev + x;
+    } else {
+        const float leak = prev - p.rest;
+        if (p.decay) {
+            u = prev + __fmul_rn(x - leak, k);
+            if (slope) *slope = x - leak;
+        } else {
+            const float retained = p.rest == 0.f
+                ? __fmul_rn(prev, 1.f - k) : prev - __fmul_rn(leak, k);
+            u = retained + x;
+            if (slope) *slope = -leak;
+        }
+    }
+    if (voltage) *voltage = u;
+    const bool spike = u >= p.threshold;
+    prev = spike ? (p.hard ? p.rest : u - p.threshold) : u;
+    return spike;
+}
+
+// For byte-aligned frames every warp writes four independent bytes. For
+// unaligned frames a warp owns 24 neurons, and simulates up to seven extra
+// neighbors solely to finish bytes that begin within its range. At a time
+// boundary those neighbors are the first neurons of the next frame. Even
+// for frames smaller than one byte, exactly one warp owns each output byte.
+template <bool Aligned>
+__global__ void sequence(const float* x, const float* initial, const float* w,
+                         const float* scale, const float* offset, const uint8_t* identity, Config p,
+                         uint8_t* bits, float* final, float* voltage, float* slope) {
+    constexpr int tile = Aligned ? 32 : 24;
+    const int lane = threadIdx.x % 32;
+    const float k = w ? sigmoid(*w) : 0.f;
+    const int64_t warp = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) / 32;
+    for (int64_t base = warp * tile; base < p.frame;
+         base += int64_t(gridDim.x) * (threads / 32) * tile) {
+        const int owned = p.frame - base < tile ? int(p.frame - base) : tile;
+        const bool live = lane < owned + (Aligned ? 0 : 7);
+        const int64_t raw = base + lane;
+        const int skip = Aligned ? 0 : int(raw / p.frame);
+        const int64_t i = live ? raw - skip * p.frame : 0;
+        const int64_t c = (scale || offset) ? (i / p.spatial) % p.channels : 0;
+        const float a = scale ? scale[c] : 1.f;
+        const float b = offset ? offset[c] : 0.f;
+        float prev = initial ? initial[i] : p.rest;
+
+        // A wrapped neighbor must advance to its first contributing step.
+        if (!Aligned && live) {
+            for (int t = 0; t < skip && t < p.steps; ++t) {
+                const float current = snngrow_temporal::normalized(x, t * p.frame + i, a, b, identity);
+                advance(prev, current, w, k, p, nullptr, nullptr);
+            }
+        }
+        for (int64_t t = 0; t < p.steps; ++t) {
+            const int64_t start = t * p.frame + base;
+            const int64_t index = start + lane;
+            bool active = false;
+            if (live && t + skip < p.steps) {
+                const float current = snngrow_temporal::normalized(x, index, a, b, identity);
+                active = advance(prev, current, w, k, p,
+                                 voltage && lane < owned ? voltage + index : nullptr,
+                                 slope && lane < owned ? slope + index : nullptr);
+            }
+            const uint32_t mask = __ballot_sync(0xffffffffu, active);
+            const int shift = (Aligned ? 0 : int((8 - start % 8) % 8)) + 8 * lane;
+            if (shift < owned) bits[(start + shift) / 8] = uint8_t(mask >> shift);
+        }
+        if (lane < owned) final[i] = prev;
+    }
+}
+
+__device__ __forceinline__ float warp_sum(float x) {
+    #pragma unroll
+    for (int d = 16; d > 0; d /= 2) x += __shfl_down_sync(0xffffffffu, x, d);
+    return x;
+}
+
+// One thread follows an entire neuron in reverse time. Accumulate channel
+// gradients in registers before reducing across batch and spatial positions.
+__global__ void bptt(const float* voltage, const float* slope, const float* w,
+                     const float* scale, const float* x, const float* ds, const float* dv,
+                     Config p, float alpha, bool detach, float* dx, float* dp, float* dw,
+                     float* da, float* db) {
+    const int tid = threadIdx.x;
+    const float k = w ? sigmoid(*w) : 0.f;
+    float dk = 0.f;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + tid; i < p.frame;
+         i += int64_t(gridDim.x) * blockDim.x) {
+        const float a = scale ? scale[(i / p.spatial) % p.channels] : 1.f;
+        float state_grad = dv ? dv[i] : 0.f;
+        float ga = 0.f, gb = 0.f;
+        for (int64_t t = p.steps - 1; t >= 0; --t) {
+            const int64_t pos = t * p.frame + i;
+            const float u = voltage[pos];
+            float du = p.hard && u >= p.threshold ? 0.f : state_grad;
+            if (ds || !detach) {
+                float g = ds ? ds[pos] : 0.f;
+                if (!detach) g += state_grad * (p.hard ? p.rest - u : -p.threshold);
+                const float s = sigmoid(alpha * (u - p.threshold));
+                du += g * (1.f - s) * s * alpha;
+            }
+            if (dw) dk += du * slope[pos];
+            const float dcurrent = w && p.decay ? du * k : du;
+            if (dx) dx[pos] = dcurrent * a;
+            if (da) ga += dcurrent * x[pos];
+            if (db) gb += dcurrent;
+            state_grad = !w ? du : (!p.decay && p.rest == 0.f
+                ? du * (1.f - k) : du - __fmul_rn(du, k));
+        }
+        if (dp) dp[i] = state_grad;
+        if (da) da[i] = ga;
+        if (db) db[i] = gb;
+    }
+    if (dw) {
+        __shared__ float sums[threads / 32];
+        dk = warp_sum(dk);
+        if (tid % 32 == 0) sums[tid / 32] = dk;
+        __syncthreads();
+        if (tid < 32) {
+            dk = warp_sum(tid < threads / 32 ? sums[tid] : 0.f);
+            if (tid == 0) dw[blockIdx.x] = dk * (1.f - k) * k;
+        }
+    }
+}
+
+at::Tensor channel_sum(const at::Tensor& values, Config p) {
+    if (!p.frame) return at::zeros({p.channels}, values.options());
+    return values.view({-1, p.channels, p.spatial}).sum(at::IntArrayRef{0, 2});
+}
+
+}  // namespace
+
+static std::vector<at::Tensor> temporal_forward_impl(
+    const at::Tensor& current, const std::optional<at::Tensor>& state,
+    const std::optional<at::Tensor>& w, const std::optional<at::Tensor>& scale,
+    const std::optional<at::Tensor>& offset, bool decay_input, double threshold,
+    std::optional<double> reset, bool save_voltage, bool save_slope,
+    const at::Tensor* identity) {
+    const auto p = config(current, decay_input, threshold, reset);
+    TORCH_CHECK(!save_slope || w.has_value(), "saving du/dk requires PLIF w");
+    const c10::cuda::CUDAGuard guard(current.device());
+    const auto x = current.resolve_neg().contiguous();
+    const auto skip = snngrow_temporal::identity_bytes(x, identity);
+    const auto prev = operand(x, state, x.sizes().slice(1)), weight = operand(x, w, {});
+    const auto a = operand(x, scale, {p.channels}), b = operand(x, offset, {p.channels});
+    const auto n = x.numel();
+    auto bits = at::empty({n / 8 + (n % 8 != 0)}, x.options().dtype(at::kByte));
+    auto final = at::empty(x.sizes().slice(1), x.options());
+    auto v = save_voltage ? at::empty_like(x) : at::empty({0}, x.options());
+    auto slope = save_slope ? at::empty_like(x) : at::empty({0}, x.options());
+    if (n) {
+        const auto skip_ptr = skip.defined() ? skip.data_ptr<uint8_t>() : nullptr;
+        const bool aligned = p.frame % 8 == 0;
+        const int block_tile = (threads / 32) * (aligned ? 32 : 24);
+        const int blocks = std::min<int64_t>((p.frame - 1) / block_tile + 1, 65535);
+        const auto stream = c10::cuda::getCurrentCUDAStream();
+        if (aligned) {
+            sequence<true><<<blocks, threads, 0, stream>>>(
+                ptr(x), ptr(prev), ptr(weight), ptr(a), ptr(b), skip_ptr, p,
+                bits.data_ptr<uint8_t>(), ptr(final), ptr(v), ptr(slope));
+        } else {
+            sequence<false><<<blocks, threads, 0, stream>>>(
+                ptr(x), ptr(prev), ptr(weight), ptr(a), ptr(b), skip_ptr, p,
+                bits.data_ptr<uint8_t>(), ptr(final), ptr(v), ptr(slope));
+        }
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+    }
+    return {bits, final, v, slope};
+}
+
+std::vector<at::Tensor> temporal_forward_cuda(
+    const at::Tensor& current, const std::optional<at::Tensor>& state,
+    const std::optional<at::Tensor>& w, const std::optional<at::Tensor>& scale,
+    const std::optional<at::Tensor>& offset, bool decay_input, double threshold,
+    std::optional<double> reset, bool save_voltage, bool save_slope) {
+    return temporal_forward_impl(current, state, w, scale, offset, decay_input, threshold,
+                                 reset, save_voltage, save_slope, nullptr);
+}
+
+std::vector<at::Tensor> temporal_skip_forward_cuda(
+    const at::Tensor& current, const std::optional<at::Tensor>& state,
+    const std::optional<at::Tensor>& w, const std::optional<at::Tensor>& scale,
+    const std::optional<at::Tensor>& offset, bool decay_input, double threshold,
+    std::optional<double> reset, bool save_voltage, bool save_slope,
+    const at::Tensor& identity) {
+    return temporal_forward_impl(current, state, w, scale, offset, decay_input, threshold,
+                                 reset, save_voltage, save_slope, &identity);
+}
+
+std::vector<at::Tensor> temporal_backward_cuda(
+    const at::Tensor& voltage, const std::optional<at::Tensor>& slope,
+    const std::optional<at::Tensor>& w, const std::optional<at::Tensor>& scale,
+    const std::optional<at::Tensor>& current, const std::optional<at::Tensor>& ds,
+    const std::optional<at::Tensor>& dv, bool decay_input, double threshold,
+    std::optional<double> reset, double alpha, bool detach_reset,
+    bool need_input, bool need_state, bool need_w, bool need_scale, bool need_offset) {
+    const auto p = config(voltage, decay_input, threshold, reset);
+    TORCH_CHECK(std::isfinite(float(alpha)) && float(alpha) > 0, "invalid surrogate alpha");
+    TORCH_CHECK(!need_w || (w && slope), "gradient of w requires w and du/dk");
+    TORCH_CHECK(!need_scale || current.has_value(), "gradient of scale requires current");
+    const c10::cuda::CUDAGuard guard(voltage.device());
+    const auto v = voltage.resolve_neg().contiguous();
+    const auto s = operand(v, slope, v.sizes()), weight = operand(v, w, {});
+    const auto a = operand(v, scale, {p.channels}), x = operand(v, current, v.sizes());
+    const auto spike_grad = operand(v, ds, v.sizes());
+    const auto state_grad = operand(v, dv, v.sizes().slice(1));
+    const int grid = p.frame ? std::min<int64_t>((p.frame - 1) / threads + 1, 65535) : 0;
+    auto dx = need_input ? at::empty_like(v) : at::empty({0}, v.options());
+    auto dp = need_state ? at::empty(v.sizes().slice(1), v.options()) : at::empty({0}, v.options());
+    auto dw = at::empty({need_w ? grid : 0}, v.options());
+    auto da = at::empty({need_scale ? p.frame : 0}, v.options());
+    auto db = at::empty({need_offset ? p.frame : 0}, v.options());
+    if (grid) {
+        bptt<<<grid, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
+            ptr(v), ptr(s), ptr(weight), ptr(a), ptr(x), ptr(spike_grad), ptr(state_grad),
+            p, float(alpha), detach_reset, ptr(dx), ptr(dp), ptr(dw), ptr(da), ptr(db));
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+    }
+    if (need_w) dw = grid == 1 ? dw.reshape({}) : dw.sum();
+    if (need_scale) da = channel_sum(da, p);
+    if (need_offset) db = channel_sum(db, p);
+    return {dx, dp, dw, da, db};
+}

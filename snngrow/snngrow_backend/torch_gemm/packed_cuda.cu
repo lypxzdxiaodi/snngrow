@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <limits>
+#include "active_linear.cuh"
+#include "packed_linear_tiles.cuh"
 
 namespace {
 
@@ -247,12 +249,15 @@ at::Tensor linear_impl(const at::Tensor& data, const at::Tensor& dense, int64_t 
     if ((DW ? m : k) == 0) return out.zero_();
 
     const auto payload = data.contiguous();
+    if (!DW && snngrow::active_linear::try_launch(payload, dense, out)) return out;
     const auto matrix = dense.resolve_neg().contiguous();
     const auto stream = c10::cuda::getCurrentCUDAStream();
     if (!DW && m <= 16 && n <= 32 && k >= 1024) {
         linear_dot_kernel<<<dim3(n, m), kThreads, 0, stream>>>(
             payload.data_ptr<uint8_t>(), matrix.data_ptr<float>(), out.data_ptr<float>(), k);
-    } else {
+    } else if (!snngrow::linear_tiles::try_launch<DW>(
+                   payload.data_ptr<uint8_t>(), matrix.data_ptr<float>(), out.data_ptr<float>(),
+                   m, n, k, stream)) {
         const dim3 grid(blocks(cols, 64), blocks(rows, 32));
         linear_kernel<DW><<<grid, kThreads, 0, stream>>>(
             payload.data_ptr<uint8_t>(), matrix.data_ptr<float>(), out.data_ptr<float>(), m, n, k);

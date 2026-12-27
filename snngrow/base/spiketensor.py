@@ -70,7 +70,21 @@ class SpikeTensor(torch.Tensor):
             if options.get("dtype") is None:
                 options["dtype"] = args[0].dtype
             return func(args[0].elem, *args[1:], **options)
-        if func in (torch.ops.aten.mm.default, torch.ops.aten.mul.Tensor):
+        if func in (torch.ops.aten.mul.Tensor, torch.ops.aten.mul.Scalar):
+            # Legacy storage is a byte per spike. TensorIterator can promote
+            # bool to FP32 on load, avoiding a dense temporary for the common
+            # case. Autograd still sees the outer numeric multiplication.
+            left, right = args
+            if isinstance(left, SpikeTensor) and isinstance(right, SpikeTensor):
+                return (left.elem & right.elem).to(torch.float32)
+            spike, value = (left, right) if isinstance(left, SpikeTensor) else (right, left)
+            if isinstance(value, torch.Tensor) and value.dtype == torch.float32:
+                return torch.mul(spike.elem, value)
+            if type(value) in (int, float, bool) and torch.get_default_dtype() == torch.float32:
+                return torch.mul(spike.elem, float(value))
+            # Preserve the wrapper's public FP32 promotion rules elsewhere.
+            return torch.mul(spike.to_dense(), value)
+        if func == torch.ops.aten.mm.default:
             args, kwargs = pytree.tree_map_only(SpikeTensor, lambda x: x.to_dense(), (args, kwargs))
             return func(*args, **kwargs)
         else:

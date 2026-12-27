@@ -1,9 +1,5 @@
 # SNNGrow
 
-**当前分支提供实验性位打包 CUDA 算子。** 请先阅读[安装步骤、训练示例与 GPU 实测](docs/research/packed-cuda.md)。
-通过 `snngrow.experimental` 使用位打包 Conv2d、LIF 和 Linear。下方上游仓库与 PyPI 安装方式不包含本分支的改动。
-位打包减少了脉冲载荷，实际速度取决于算子形状和 GPU 负载。
-
 <p align="center">
   	<img alt="SNNGrow" src="./docs/en/source/_static/logo.png" width=50%>
 </p> 
@@ -160,3 +156,126 @@ SNNGrow仍在持续开发中：
 
 
 北京理工大学[AETAS实验室](https://www.aetasbit.com/), 清华大学[DSP-LAB](dsp.ime.tsinghua.edu.cn), 北京师范大学和[北京市优智创芯有限公司](https://www.utarn.com/w/home)是本项目的主要开发者。
+
+---
+
+## 位打包脉冲计算与训练报告 · P9.13
+
+本节对应当前研究分支。上文保留了项目最早的介绍。请从这个分支编译，在 Python 中显式导入 `snngrow.experimental`。原版 PyPI 安装不包含这些接口。
+
+**适合什么任务？** 在两套 CIFAR 网络上，位打包推理相对 PyTorch 达到 1.37× 和 1.74× 吞吐，分配器增量峰值显存分别降低约 75% 和 66%。单算子的表现取决于发放率、尺寸和累加次序。高发放率双路卷积仍可比 cuDNN 慢一倍以上。
+
+### 从源码安装
+
+在独立环境安装匹配的 PyTorch、torchvision 和 CUDA Toolkit，确认 `nvcc` 可用。从仓库根目录执行以下命令。RTX 4090 用 8.9，RTX 3090 用 8.6。
+
+```bash
+python -m pip install ninja setuptools wheel pytest
+MAX_JOBS=3 FORCE_CUDA=1 TORCH_CUDA_ARCH_LIST=8.9 python -m pip install --no-build-isolation --no-deps .
+python -m pytest -q tests
+```
+
+主要验证环境为 Linux、Python 3.9、PyTorch 2.5.1+cu118、CUDA 11.8 和 RTX 4090。独立训练使用 RTX 3090 和 PyTorch 2.7.1+cu118。跨后端测试另需 SpikingJelly 0.0.0.0.14 和匹配 CUDA 的 CuPy。只测试参考实现时可用 `SNNGROW_CPU_ONLY=1` 替换编译命令中的 CUDA 环境变量，并选用 CPU 设备和默认后端。
+
+### 从脉冲到损失
+
+输入顺序为 `[T,N,C,H,W]`。以下 CUDA 示例训练一个卷积块，再用同一组权重计算两路脉冲的数值和卷积。
+
+```python
+import torch
+from torch import nn
+from snngrow.experimental import (
+    PackedSpikes, PackedConv2d, PackedConvBNNeuron, PackedPLIFCell,
+    PackedDropout, PackedResidual, PackedLinear, packed_terms_conv2d,
+)
+
+block = PackedConvBNNeuron(
+    PackedConv2d(8, 8, 3, padding=1, bias=False, backend="cuda"),
+    nn.BatchNorm2d(8), PackedPLIFCell(backend="cuda"),
+).cuda()
+drop = PackedDropout(.25, locked=True, step_mode="m").cuda()
+skip = PackedResidual("OR").cuda()
+head = PackedLinear(8 * 16 * 16, 10).cuda()
+x = PackedSpikes.from_bool(torch.rand(4, 2, 8, 16, 16, device="cuda") < .1)
+drop.reset()
+y, v = block(x)
+scores = head(skip(drop(y), x).flatten(2)).mean(0)
+nn.functional.cross_entropy(scores, torch.tensor([1, 4], device="cuda")).backward()
+
+with torch.no_grad():
+    current = packed_terms_conv2d([x, y], block.conv, add_backend="ordered")
+    print(x.storage_nbytes, scores.shape, current.shape)
+```
+
+该示例输出 2,048 字节的输入载荷、`[2,10]` 分类得分和 `[4,2,8,16,16]` 电流。锁定的 Dropout 在独立序列间调用 `reset()`。
+
+### 算子与数值约定
+
+|用途|Python 接口|运算与存储|
+|---|---|---|
+|输入与编码|`PackedSpikes.from_bool`、`encode_rate`、`encode_latency`、`encode_static`|每字节 8 个脉冲。布尔输入不隐式阈值化。用 `unpack()` 检查结果。|
+|逻辑与数乘|`&`、`\|`、`^`、`~`、`packed_mul(x, scale)`|逐位逻辑保持打包。数乘按发放位选择缩放值或零，输出数值张量。|
+|突触|`PackedLinear`、`PackedConv2d`|从位流读取激活并累加实数权重。支持分组、深度卷积和非对齐尾部。宽线性层可试 `input_major=True`。|
+|神经元与归一化|`PackedIFCell`、`PackedLIFCell`、`PackedPLIFCell`、`PackedBatchNorm2d`|膜电位和电流保持浮点。`PackedIFSequence` 和 `PackedPLIFSequence` 处理时间维，替代梯度支持反向传播。|
+|训练与残差|`PackedConvBNNeuron`、`PackedDropout`、`PackedResidual`、`packed_terms_conv2d`|融合块可保存或重算激活。OR 是逻辑并集。SEW-ADD 的重合脉冲贡献两次，可传入多路打包输入和无偏置卷积。|
+|池化与网络|`PackedMaxPool2d`、`PackedGlobalAvgPool2d`、`packed_sew_resnet18`、`packed_spiking_resnet34`|最大池化可保留位流。平均值为数值。两类网络均有 18/34 层，默认输出时间平均得分，`return_sequence=True` 返回每步得分。|
+
+脉冲载荷占 `ceil(numel/8)` 字节。权重、膜电位、BN 统计量、梯度与优化器状态另计。CUDA 路径在寄存器或分块内读取脉冲，部分内核使用 CUTLASS 组件。浮点矩阵乘法可利用 cuBLAS。`exact` 约束自动校准时 ADD 的累加次序，`counted` 合并重合发放，可能改变舍入。默认稠密后端在阈值附近仍会产生分歧。
+
+### 实测结果
+
+**六次训练**分别使用固定的 45,000 张训练图、5,000 张验证图和 10,000 张测试图。每次训练 100 轮，T=4，批大小 64，BF16，验证种子 2026。按验证集最佳轮次选权重。± 表示三个训练种子的样本标准差，单位为百分点。
+
+| 测试 top-1 (%) | 2026 | 2027 | 2028 | 平均值 ± 标准差 |
+|---|---:|---:|---:|---:|
+| CIFAR-10 · SEW-ResNet18 ADD IF | 78.97 | 78.61 | 78.57 | **78.72 ± 0.22** |
+| CIFAR-100 · Spiking ResNet18 PLIF | 51.19 | 51.43 | 51.09 | **51.24 ± 0.17** |
+
+**RTX 3090 推理**。每个检查点在四个后端共用权重和脉冲输入。表中每格依次为测试 top-1 (%)、张/秒、增量峰值 MiB。三次均值，FP32，关闭 TF32，T=4，N=32。
+
+| 后端 | CIFAR-10 | CIFAR-100 |
+|---|---:|---:|
+| SNNGrow | **78.717 / 3415 / 92.0** | **51.237 / 1839 / 115.0** |
+| PyTorch | 78.690 / 2492 / 368.6 | 51.257 / 1059 / 336.6 |
+| SpikingJelly torch | 78.690 / 2682 / 408.8 | 51.257 / 1080 / 404.8 |
+| SpikingJelly CuPy* | 78.690 / 2686 / 408.8 | 51.260 / 1277 / 532.8 |
+
+*CuPy 推理探针在 PLIF 上观察到自定义节点，在 IF 上只确认了配置。同步计时包括神经元重置，排除读取、传输、编码、解包和评分。显存统计仅含 PyTorch 分配器在准备好输入和权重后的峰值增量。CIFAR-100 评测时另有训练并发。四后端复用同一检查点，不能据此比较各框架独立训练的收敛性。
+
+**RTX 4090 训练**。首个验证批次重复 21 次，FP32，T=4，N=16。每格为张/秒和增量峰值 MiB，包括前向、交叉熵和反向，不含优化器更新。重算模式进一步压低峰值，代价是额外计算。
+
+| 模型 | PyTorch | SJ torch | SJ CuPy | 位打包保存 | 位打包重算 |
+|---|---:|---:|---:|---:|---:|
+| SEW-ResNet18 IF | 327 / 706 | 275 / 706 | 356 / 698 | **548 / 338** | 469 / **196** |
+| Spiking ResNet18 PLIF | 316 / 790 | 249 / 790 | 344 / 765 | **576 / 444** | 525 / **180** |
+
+**历次单算子评测**。下表为 RTX 4090 的 FP32 延迟，单位 µs。各行单独对照。Linear 使用 CUDA Graph。多路卷积的 cuDNN 输入已预先相加。
+
+| 形状与发放率 | PyTorch | 早期或默认实现 | 优化实现 |
+|---|---:|---:|---:|
+| Linear 256×2048 → 1024 · 1% | 92.57 | 73.93 | 17.61 input-major |
+| Linear 256×2048 → 1024 · 10% | 92.98 | 80.08 | 85.40 input-major |
+| Scale [1024,1024] × [1024,1] · 10% | 5.53 | 10.24 bool + cast | 4.51 packed |
+| Conv 3×3 N8 32→64 32² · 0.1% | 16.38 | — | 8.60 packed |
+| ADD ×2 3×3 N128 64→64 32² · 1% | 181.76 | — | 167.94 ordered |
+| ADD ×2 3×3 N128 64→64 32² · 80% | 184.32 | — | 377.34 ordered |
+| ADD ×3 3×3 N32 64→64 32² · 80% | 50.18 | 811.01 | 152.58 ordered |
+| ADD ×8 3×3 N32 64→64 32² · 80% | 49.15 | 1149.95 | 430.08 ordered |
+
+自动调度会比较执行方式与显存预算。一次 320 步续训实验把捕获次数从 8 次降至 1 次。相对 PyTorch 的逐图预测一致率为 99.947% 和 99.703%。原生后端微小的累加差异在阈值处可能改变脉冲，并放大梯度误差。对齐累加与神经元实现的诊断路径在两套网络各 640 张验证图上未观察到翻转。此结论限于这些输入与配置。
+
+### 复现训练与后端对比
+
+把 torchvision 的 CIFAR 数据放在 ./data 下，首次获取可显式加 --download。以下为单种子示例，检查点目录需为空。
+
+```bash
+python -m tools.train_cifar --data ./data --dataset cifar10 --model sew_resnet18 \
+  --neuron if --cnf ADD --steps 4 --val-size 5000 --epochs 100 --lr .05 \
+  --batch-size 64 --amp bf16 --bn-mode torch --calibrate --memory-budget-mib 5500 \
+  --add-backend auto --numeric-policy exact --graph-policy auto --compact-pool \
+  --seed 2026 --validation-seed 2026 --output runs/c10
+python -m tools.compare_cifar --resume runs/c10/best.pt --test --batch-size 32 \
+  --max-eval-batches 313 --output scores.json
+```
+
+中断后用 `python -m tools.train_cifar --resume runs/c10/last.pt` 从轮次边界恢复。CIFAR-100 使用 `--dataset cifar100 --model spiking_resnet18 --neuron plif` 并更换输出目录。可先用 `--fake --profile tiny --epochs 1` 验证流程。用 `python -m tools.compare_cifar_thresholds --help` 查看逐层数值诊断选项。

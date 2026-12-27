@@ -5,10 +5,11 @@ import torch
 from torch import nn
 from torch.autograd.function import once_differentiable
 
-from ._backend import use_cuda, cuda_extension
+from ._backend import use_cuda, cuda_extension, trace_edge
 from .packed import PackedSpikes
 
 
+@trace_edge
 class _SigmoidEdge(torch.autograd.Function):
     """Logical shape for dL/dspike, backed by a single scalar and never read.
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "packed_conv_cuda.h"
+#include "linear_dx.h"
 
 #include <ATen/ATen.h>
 #include <c10/cuda/CUDAException.h>
@@ -9,6 +10,8 @@
 
 #include <algorithm>
 #include <climits>
+
+#include "packed_conv_cifar.cuh"
 
 namespace {
 
@@ -215,6 +218,10 @@ void launch(const uint8_t* data, const float* operand, float* result, Conv p, bo
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
+#include "packed_conv_tiles.cuh"
+#include "packed_conv_extended.cuh"
+#include "packed_conv_cifar_dw.cuh"
+
 at::Tensor run(const at::Tensor& data, const at::Tensor& operand, Conv p, bool backward) {
     const c10::cuda::CUDAGuard guard(data.device());
     auto result = backward
@@ -226,6 +233,19 @@ at::Tensor run(const at::Tensor& data, const at::Tensor& operand, Conv p, bool b
     }
     const auto bits = data.contiguous();
     const auto values = operand.resolve_neg().contiguous();
+    if (backward && cifar_dw::launch(bits.data_ptr<uint8_t>(), values.data_ptr<float>(),
+                                    result.data_ptr<float>(), p))
+        return result;
+    if (!backward && snngrow::cifar::try_forward(
+            bits.data_ptr<uint8_t>(), values.data_ptr<float>(), result.data_ptr<float>(),
+            p, p.ci_group, c10::cuda::getCurrentCUDAStream()))
+        return result;
+    if (try_tiles(bits.data_ptr<uint8_t>(), values.data_ptr<float>(), result.data_ptr<float>(),
+                  p, backward))
+        return result;
+    if (try_strips(bits.data_ptr<uint8_t>(), values.data_ptr<float>(), result.data_ptr<float>(),
+                   p, backward))
+        return result;
     // Keep enough independent reduction blocks for small filters and groups.
     auto kernel = p.co_group < 3 || (backward && result.numel() < 4096)
         ? launch<1> : launch<4>;
@@ -234,7 +254,78 @@ at::Tensor run(const at::Tensor& data, const at::Tensor& operand, Conv p, bool b
     return result;
 }
 
+// Backpropagation through a stride-two projection only needs the real
+// product on the sampled grid. Write the two rows of every 2x4 tile once.
+__global__ void scatter_projection(const float2* __restrict__ compact,
+                                   float4* __restrict__ out, int count, int pairs) {
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= count) return;
+    const float2 v = compact[idx];
+    const int dst = idx + idx / pairs * pairs;
+    out[dst] = make_float4(v.x, 0.f, v.y, 0.f);
+    out[dst + pairs] = make_float4(0.f, 0.f, 0.f, 0.f);
+}
+
+// Compact NHWC product [N, 16, 256] -> NCHW [N, 256, 8, 8].
+// One CTA transposes 32 channels. Each thread writes a 2 x 4 output
+// rectangle, including the zeros skipped by a stride-two projection.
+__global__ void scatter_4x4(const float* __restrict__ compact, float4* __restrict__ out) {
+    __shared__ float tile[16][33];
+    const int first = blockIdx.x * 32;
+    const int n = first / 256, c0 = first % 256;
+    const int tid = threadIdx.x, lane = tid % 32;
+    #pragma unroll
+    for (int pixel = tid / 32; pixel < 16; pixel += 8) {
+        tile[pixel][lane] = compact[(n * 16 + pixel) * 256 + c0 + lane];
+    }
+    __syncthreads();
+    const int channel = tid / 8, pair = tid % 8;
+    const int dst = (first + channel) * 16 + (pair / 2) * 4 + pair % 2;
+    out[dst] = make_float4(tile[2 * pair][channel], 0.f, tile[2 * pair + 1][channel], 0.f);
+    out[dst + 2] = make_float4(0.f, 0.f, 0.f, 0.f);
+}
+
 }  // namespace
+
+at::Tensor pointwise_4x4_dx_cuda(const at::Tensor& grad, const at::Tensor& weight) {
+    TORCH_CHECK(grad.is_cuda() && grad.dim() == 4 && grad.is_contiguous() &&
+                grad.size(0) >= 1 && grad.size(0) <= 256 && grad.size(1) == 512 &&
+                grad.size(2) == 4 && grad.size(3) == 4 &&
+                weight.dim() == 4 && weight.size(1) == 256,
+                "expected NCHW [1..256,512,4,4] and a 256-channel projection");
+    const c10::cuda::CUDAGuard guard(grad.device());
+    // Pack only the real-valued derivative. One cuBLAS SGEMM replaces N
+    // narrow GEMMs. The packed forward activation never enters this path.
+    auto pixels = grad.contiguous(at::MemoryFormat::ChannelsLast);
+    auto compact = pointwise_dx_cuda(pixels, weight);
+    auto dx = at::empty({grad.size(0), 256, 8, 8}, grad.options());
+    scatter_4x4<<<grad.size(0) * 8, 256, 0, c10::cuda::getCurrentCUDAStream()>>>(
+        compact.data_ptr<float>(), reinterpret_cast<float4*>(dx.data_ptr<float>()));
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return dx;
+}
+
+at::Tensor pointwise_stride2_dx_cuda(const at::Tensor& grad, const at::Tensor& weight) {
+    TORCH_CHECK(grad.is_cuda() && grad.dim() == 4 && grad.is_contiguous() &&
+                grad.size(3) % 2 == 0 && grad.size(3) <= INT_MAX &&
+                weight.dim() == 4 && weight.size(1) > 0 &&
+                grad.size(0) <= INT_MAX / weight.size(1) / std::max<int64_t>(1, grad.size(2))
+                    / std::max<int64_t>(1, grad.size(3)),
+                "stride-two projection requires a compact NCHW gradient with even width");
+    const c10::cuda::CUDAGuard guard(grad.device());
+    // The cuBLAS helper also validates dtype, channel counts and kernel shape.
+    auto compact = pointwise_dx_cuda(grad, weight).contiguous();
+    auto dx = at::empty({grad.size(0), weight.size(1), 2 * grad.size(2), 2 * grad.size(3)},
+                        grad.options());
+    const int count = compact.numel() / 2;
+    if (count) {
+        scatter_projection<<<(count + 255) / 256, 256, 0, c10::cuda::getCurrentCUDAStream()>>>(
+            reinterpret_cast<const float2*>(compact.data_ptr<float>()),
+            reinterpret_cast<float4*>(dx.data_ptr<float>()), count, grad.size(3) / 2);
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+    }
+    return dx;
+}
 
 at::Tensor packed_conv2d_cuda(
     const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape,

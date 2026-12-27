@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Exact policy keeps the sequence of gated additions on unseen payloads."""
+import copy
+
+import pytest
+import torch
+
+from snngrow.experimental import (PackedBasicBlock, PackedConv2d, PackedSpikes,
+                                   packed_terms_conv2d)
+
+
+@pytest.fixture(scope="module")
+def ext():
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    return pytest.importorskip("snngrow_backend")
+
+
+def test_ordered_requires_packed_cuda():
+    x = PackedSpikes.from_bool(torch.ones(1, 3, 4, 4, dtype=torch.bool))
+    conv = PackedConv2d(3, 4, 1, bias=False, backend="reference")
+    with pytest.raises(RuntimeError, match="ordered"):
+        packed_terms_conv2d((x, x), conv, add_backend="ordered")
+
+
+@pytest.mark.parametrize("side", (4, 8, 16, 32))
+@pytest.mark.parametrize("terms,k,stride", [(2, 3, 1), (3, 3, 2), (3, 1, 2)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_ordered_tile_boundaries_and_overlap(ext, side, terms, k, stride, dtype):
+    torch.manual_seed(971)
+    shape = (65, 32, side, side)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        w = torch.randn(32, 32, k, k, device="cuda").to(dtype)
+        x = torch.rand(shape, device="cuda") < .81
+        x[0].fill_(False)
+        x[-1].fill_(True)
+        x[1, :, :, -1] = True
+        a, b = ext.pack_cuda(x), ext.pack_cuda(~x)
+        args = w, shape, (stride,) * 2, (k // 2,) * 2, (1, 1), 1
+        for data in [[a] * terms, [b] + [a] * (terms - 1)]:
+            actual = ext.packed_ordered_cuda(data, *args)
+            original = ext.packed_terms_cuda(data, *args)
+            assert torch.equal(actual.view(torch.int32), original.view(torch.int32))
+
+
+@pytest.mark.parametrize("n,side,oc,offset", [(4, 4, 16, 0), (33, 8, 24, 4),
+                                               (33, 32, 24, 0), (33, 32, 32, 4),
+                                               (33, 32, 32, 1), (33, 32, 32, 0)])
+def test_vector_copy_alignment_and_fallback(ext, n, side, oc, offset):
+    # Four-byte alignment alone does not permit a 16-byte cp.async.
+    shape = n, 32, side, side
+    raw = torch.randint(256, (n * 4 * side * side + offset,), device="cuda", dtype=torch.uint8)
+    w = torch.randn(oc, 32, 3, 3, device="cuda")
+    args = shape, (2, 2), (1, 1), (1, 1), 1
+    ref = ext.packed_counted_cuda([raw[offset:].clone()] * 3, w, *args)
+    data = [raw[offset:]] * 3
+    actual = ext.packed_counted_cuda(data, w, *args)
+    assert torch.equal(actual, ref)
+    shifted = torch.empty(w.numel() + 1, device="cuda")[1:].view_as(w).copy_(w)
+    assert torch.equal(ext.packed_counted_cuda(data, shifted, *args), ref)
+    assert torch.equal(ext.packed_ordered_cuda(data, w, *args),
+                       ext.packed_terms_cuda(data, w, *args))
+
+
+@pytest.mark.parametrize("bn_mode", ["fused", "stats", "torch"])
+def test_ordered_replay_keeps_policy_and_gradients(ext, bn_mode):
+    torch.manual_seed(912)
+    block = PackedBasicBlock(32, 32, sew="ADD", memory_efficient=True,
+                             backend="cuda", device="cuda")
+    x = PackedSpikes.from_bool(torch.rand(4, 8, 32, 16, 16, device="cuda") < .55)
+
+    def run(mode):
+        unit = copy.deepcopy(block.first)
+        unit.bn_mode = bn_mode
+        unit.add_backend = mode
+        spikes, voltage = unit((x, x))
+        # Backward must still replay the exact forward order.
+        unit.add_backend = "counted"
+        gradients = torch.autograd.grad(voltage.sum(), tuple(unit.parameters()))
+        return (spikes.payload, voltage, *gradients, *unit.bn.buffers())
+
+    torch.testing.assert_close(run("fused"), run("ordered"), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("n,ci,oc,rate", [(32, 32, 8, .01), (33, 96, 24, .5),
+                                         (64, 64, 64, .8), (129, 64, 16, 1.)])
+def test_ordered_full_plane_dual_stream(ext, n, ci, oc, rate):
+    # Exercise the two halo words, the 32-channel tile boundary and partial
+    # overlap. Non-dyadic weights expose accidental count * weight shortcuts.
+    gen = torch.Generator(device="cuda").manual_seed(912)
+    shape = (n, ci, 32, 32)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        data = []
+        for edge in (0, -1):
+            mask = torch.rand(shape, device="cuda", generator=gen) < rate
+            mask[0].zero_()
+            mask[0, :, edge, :] = True
+            mask[0, :, :, edge] = True
+            mask[1].fill_(True)
+            data.append(ext.pack_cuda(mask))
+        w = torch.randn(oc, ci, 3, 3, device="cuda", generator=gen)
+        args = data, w, shape, (1, 1), (1, 1), (1, 1), 1
+        expected = ext.packed_terms_cuda(*args)
+        actual = ext.packed_ordered_cuda(*args)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+        assert not torch.equal(actual[1], ext.packed_counted_cuda(*args)[1])
+
+
+@pytest.mark.parametrize("terms", range(3, 9))
+@pytest.mark.parametrize("side,stride", [(32, 1), (32, 2), (16, 1), (16, 2)])
+def test_ordered_long_residuals_match_gate_bits(ext, terms, side, stride):
+    # Includes odd stream counts, first/last columns, incomplete image tiles,
+    # and the original split-K tree at 16x16, stride 2 with four or more terms.
+    shape = 33, 32, side, side
+    gen = torch.Generator(device="cuda").manual_seed(913)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        xs = []
+        for t in range(terms):
+            x = torch.rand(shape, device="cuda", generator=gen) < .81
+            x[0].zero_()
+            x[1].fill_(True)
+            x[-1].zero_()
+            x[-1, :, t::8, 0 if t % 2 else -1] = True
+            xs.append(ext.pack_cuda(x))
+        co = 256 if (side, stride, terms) == (16, 2, 3) else 64
+        w = torch.randn(co, 32, 3, 3, device="cuda", generator=gen)
+        args = xs, w, shape, (stride, stride), (1, 1), (1, 1), 1
+        expected = ext.packed_terms_cuda(*args)
+        actual = ext.packed_ordered_cuda(*args)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", (torch.float16, torch.bfloat16))
+@pytest.mark.parametrize("side,stride,terms,offset", [
+    (32, 1, 2, 4), (32, 1, 3, 4), (32, 2, 5, 4), (16, 1, 7, 2),
+    (16, 2, 3, 0), (16, 2, 3, 2), (16, 2, 8, 2),
+])
+def test_ordered_mixed_precision_replay(ext, dtype, side, stride, terms, offset):
+    # A two-byte offset is valid for the new 16-bit split-K loads, but must
+    # bypass the three-stream path that consumes packed pairs of rows.
+    shape = 33, 32, side, side
+    device = "cuda"
+    with torch.cuda.stream(torch.cuda.Stream()):
+        size = 33 * 32 * side * side // 8
+        xs = [torch.zeros(size + offset, device=device, dtype=torch.uint8)[offset:]
+              for _ in range(terms)]
+        co = 256 if (side, stride, terms) == (16, 2, 3) else 64
+        w = torch.randn(co, 32, 3, 3, device=device).to(dtype)
+        args = xs, w, shape, (stride, stride), (1, 1), (1, 1), 1
+        ext.packed_ordered_cuda(*args)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            result = ext.packed_ordered_cuda(*args)
+        for value in (0xff, 0x00):
+            for i, x in enumerate(xs):
+                x.fill_(value if i % 2 == 0 else 0x81)
+            graph.replay()
+            expected = ext.packed_terms_cuda(*args)
+            assert torch.equal(result.view(torch.int32), expected.view(torch.int32))

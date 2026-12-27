@@ -6,6 +6,8 @@ from functools import reduce
 import torch
 from ._backend import cuda_extension
 
+_OWNED = object()
+
 
 class _MoveEdge(torch.autograd.Function):
     @staticmethod
@@ -31,11 +33,15 @@ class PackedSpikes:
     Storage is ceil(numel / 8) bytes; Python metadata and temporary allocations
     are not included. Padding bits are zero. A packed_sigmoid result can also
     carry a private gradient edge. Public payload import and export copy storage.
-    Only exact-shape boolean algebra is supported; addition is not logical OR.
+    Boolean algebra requires equal shapes. Numeric scaling returns real currents.
     """
     __slots__ = ("_data", "_shape", "_numel", "_carrier")
 
-    def __init__(self, payload, shape):
+    def __init__(self, payload, shape, *, _owner=None, _edge=None):
+        if _owner is _OWNED:
+            self._shape, self._numel = _shape_and_numel(shape)
+            self._data, self._carrier = payload, _edge
+            return
         if not isinstance(payload, torch.Tensor):
             raise TypeError("payload must be a torch.Tensor")
         if payload.dtype != torch.uint8 or payload.layout != torch.strided:
@@ -52,10 +58,8 @@ class PackedSpikes:
     @classmethod
     def _owned(cls, data, shape, carrier=None):
         """Internal, canonical bytes only. The payload is immutable after creation."""
-        obj = cls.__new__(cls)
-        obj._shape, obj._numel = _shape_and_numel(shape)
-        obj._data, obj._carrier = data, carrier
-        return obj
+        # A normal constructor is traceable by Dynamo, unlike object.__new__.
+        return cls(data, shape, _owner=_OWNED, _edge=carrier)
 
     @classmethod
     def from_bool(cls, spikes):
@@ -147,6 +151,12 @@ class PackedSpikes:
 
     def __and__(self, other):
         return self._binary(other, torch.bitwise_and)
+
+    def __mul__(self, value):
+        from .multiply import packed_mul
+        return packed_mul(self, value)
+
+    __rmul__ = __mul__
 
     def __or__(self, other):
         return self._binary(other, torch.bitwise_or)
