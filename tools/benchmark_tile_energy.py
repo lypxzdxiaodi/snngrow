@@ -6,6 +6,7 @@ Use --device-index for the physical NVML index. The script verifies CUDA's UUID.
 """
 import argparse
 import ctypes as ct
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -13,7 +14,7 @@ from statistics import median
 import time
 
 import torch
-import snngrow_backend as ext
+from ._board_energy import cool, measure, ratio, summary
 
 
 class Board:
@@ -92,55 +93,45 @@ def capture(fn):
     return graph, output
 
 
-def window(board, graph, seconds):
-    # Synchronize in short chunks for safety checks. Use identical
-    # preparation, graph size and timing boundaries for both kernels.
-    t0 = time.perf_counter()
-    for _ in range(12):
-        graph.replay()
-    torch.cuda.synchronize()
-    chunk = min(256, max(1, round(12 * .010 / (time.perf_counter() - t0))))
+def window(board, graph, seconds, *, duty=1/3):
+    return measure(board, graph.replay, seconds, calls=INNER, duty=duty)
 
-    # Pace both kernels equally. Include the rest interval in the
-    # counter delta, so this measures gross board energy at this duty.
-    def replay():
-        tick = time.perf_counter()
-        for _ in range(chunk):
-            graph.replay()
-        torch.cuda.synchronize()
-        duration = time.perf_counter() - tick
-        board.sample()
-        time.sleep(2 * duration)
-        return duration
 
-    for _ in range(10):
-        replay()
-    start = board.energy()
-    t0 = time.perf_counter()
-    count = 0
-    active = 0.0
-    while time.perf_counter() - t0 < seconds:
-        active += replay()
-        count += chunk * INNER
-    elapsed = time.perf_counter() - t0
-    delta = board.energy() - start
-    if delta <= 0:
-        raise RuntimeError("Invalid cumulative board energy delta")
-    return dict(calls=count, duty=round(active / elapsed, 4), seconds=round(elapsed, 6), energy_mJ=delta,
-                mJ_per_call=round(delta / count, 5),
-                mean_W=round(delta / (elapsed * 1000), 2))
+def overlap_stats(counts, terms):
+    """Diagnostic on prepared dense reference counts, outside the timed path.
+
+    The P9.14 full-plane kernels use eight threads per row, four rows per
+    warp. An overlap anywhere in the halo disables the single-plane branch.
+    Report the same geometry for all N as a fixed predictor, not a counter
+    of actual instructions issued by other kernel layouts.
+    """
+    stride = terms - 1
+    overlap = counts >= 2
+    rows = torch.nn.functional.pad(overlap.any(dim=-1), (1, 1))
+    windows = rows.unfold(-1, 3 * stride + 3, 4 * stride)
+    return dict(rate=counts.double().mean().item() / terms,
+                overlap=overlap.double().mean().item(),
+                no_overlap_four_rows=(~windows.any(dim=-1)).double().mean().item())
 
 
 @torch.no_grad()
-def case(board, n, terms, args):
+def case(board, n, terms, args, baseline=None):
+    import snngrow_backend as ext
     stride = terms - 1
     shape = n, 64, 32, 32
     x = torch.zeros(shape, device="cuda")
-    packed = []
-    for _ in range(terms):
-        mask = torch.rand(shape, device="cuda") < .8
+    packed, dense_terms = [], []
+    for t in range(terms):
+        # Consume an identical sequence of draws for either spike pattern
+        # so weights are matched for a fixed seed and batch list.
+        fresh = torch.rand(shape, device="cuda") < args.rate
+        if t == 0 or not args.coincident:
+            mask = fresh
+        if args.include_merge:
+            dense_terms.append(mask.float())
         packed.append(ext.pack_cuda(mask))
         x.add_(mask)
+    stats_input = overlap_stats(x, terms)
     weight = torch.randn(64 * stride, 64, 3, 3, device="cuda") / 24
     params = packed, weight, shape, (stride, stride), (1, 1), (1, 1), 1
     ordered, a = capture(lambda: ext.packed_ordered_cuda(*params))
@@ -149,40 +140,68 @@ def case(board, n, terms, args):
     assert torch.equal(a.view(torch.int32), ext.packed_terms_cuda(*params).view(torch.int32))
     names = ("ordered", "dense")
     graphs = dict(zip(names, (ordered, dense)))
+    if baseline is not None:
+        prior, prev = capture(lambda: baseline.packed_ordered_cuda(*params))
+        torch.testing.assert_close(a.view(torch.int32), prev.view(torch.int32), rtol=0, atol=0)
+        graphs["prior"] = prior
+        names = ("ordered", "dense", "prior")
+    if args.include_merge:
+        def merge_conv():
+            combined = dense_terms[0] + dense_terms[1]
+            if len(dense_terms) == 3:
+                combined.add_(dense_terms[2])
+            return torch.nn.functional.conv2d(combined, weight, stride=stride, padding=1)
+        graphs["dense_merge"], merged = capture(merge_conv)
+        torch.testing.assert_close(b, merged, rtol=0, atol=0)
+        names = (*names, "dense_merge")
     trials = []
     for i in range(args.pairs):
         pair = {}
-        for name in (names if i % 2 == 0 else names[::-1]):
-            # Avoid long back-to-back runs in a shared chassis.
-            time.sleep(.65)
-            for _ in range(20):
-                if board.sample() <= 59:
-                    break
-                time.sleep(.5)
-            else:
-                raise RuntimeError("Board did not cool between windows")
-            pair[name] = window(board, graphs[name], args.seconds)
+        # Rotate extra contestants so the middle position is not reserved
+        # for the dense baseline in every paired block.
+        off = (i // 2) % len(names)
+        order = names[off:] + names[:off]
+        for name in (order if i % 2 == 0 else order[::-1]):
+            cool(board)
+            pair[name] = window(board, graphs[name], args.seconds, duty=args.duty)
             print(name, pair[name], board.peak, flush=True)
         trials.append(pair)
     med = {k: round(median(r[k]["mJ_per_call"] for r in trials), 5) for k in names}
     saving = round(100 * (1 - med["ordered"] / med["dense"]), 2)
     print(n, terms, med, saving, board.peak, flush=True)
-    return dict(batch=n, terms=terms, median_mJ_per_call=med,
+    stats = {name: summary([r[name] for r in trials]) for name in names}
+    factors = {name: ratio(stats["ordered"], stats[name]) for name in names if name != "ordered"}
+    return dict(batch=n, terms=terms, input_stats=stats_input, median_mJ_per_call=med, summary=stats,
+                ordered_over=factors,
                 reduction_percent=saving, trials=trials)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--pairs", type=int, default=4)
     parser.add_argument("--seconds", type=float, default=1.20)
-    args = parser.parse_args()
+    parser.add_argument("--duty", type=float, default=1/3, help="target duty fraction in [0.05, 0.5]")
+    parser.add_argument("--rate", type=float, default=.8)
+    parser.add_argument("--batches", nargs="+", type=int, default=[16, 128])
+    parser.add_argument("--coincident", action="store_true", help="reuse the first mask on every stream")
+    parser.add_argument("--include-merge", action="store_true", help="also time summing dense input streams")
+    parser.add_argument("--baseline", type=Path,
+                        help="trusted ABI-compatible prior CUDA extension for paired replay")
+    args = parser.parse_args(argv)
+    if not 0 <= args.rate <= 1 or not .05 <= args.duty <= .5 or min(args.batches) <= 0:
+        parser.error("invalid rate, duty, or batch size")
     if args.output.suffix.lower() != '.json' or args.output.exists():
         parser.error('Choose a new JSON output file')
     if not math.isfinite(args.seconds) or args.pairs < 2 or args.pairs % 2 or args.seconds < .5:
         parser.error("Choose an even pair count >=2 and windows >=0.5 s")
     args.output.parent.mkdir(exist_ok=True, parents=True)
+    baseline = None
+    if args.baseline:
+        spec = importlib.util.spec_from_file_location("prior.snngrow_backend", args.baseline)
+        baseline = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(baseline)
     board = Board(args.device_index)
     try:
         board.attach()
@@ -190,15 +209,15 @@ def main():
         torch.manual_seed(914)
         data = dict(device=torch.cuda.get_device_name(), torch=torch.__version__,
                     cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version(),
-                    fp32=True, tf32=False, rate=.8, seed=914, graph_calls=INNER,
+                    fp32=True, tf32=False, rate=args.rate, coincident=args.coincident, target_duty=args.duty, seed=914, graph_calls=INNER,
                     min_seconds=args.seconds, pairs=args.pairs,
                     static_graphics_bytes=board.gfx[1],
                     counter="nvmlDeviceGetTotalEnergyConsumption",
-                    scope="paced ~33% duty, gross GPU board, prepared forward, no idle subtraction",
+                    scope="paced, gross GPU board, prepared forward, no idle subtraction",
                     results=[])
-        for n in (16, 128):
+        for n in args.batches:
             for terms in (2, 3):
-                data["results"].append(case(board, n, terms, args))
+                data["results"].append(case(board, n, terms, args, baseline))
                 data["peak_sampled_C"] = board.peak
                 args.output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
                 time.sleep(.8)

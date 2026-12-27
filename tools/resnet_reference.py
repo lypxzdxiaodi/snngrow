@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Independent dense equations and adapters for the published SJ model classes."""
 import copy
+from contextlib import contextmanager
 
 import torch
 from torch import nn
@@ -141,23 +142,41 @@ class _GateWeight(torch.autograd.Function):
         return dw, None
 
 
-def ordered_dense_conv2d(x, weight, stride, padding, streams=1):
+def ordered_dense_conv2d(x, weight, stride, padding, streams=1, *, policy="ordered"):
     """Mirror packed CUDA autocast while keeping dense convolutions independent.
 
     Rounding a PyTorch leaf via .to(dtype).float() also rounds dWeight.
     Packed kernels instead return the FP32 sum of gated output derivatives.
     Only this reference convolution disables autocast. The ordinary linear
     readout and cross entropy retain the surrounding training AMP context.
+
+    'matched' keeps the regular cuDNN layout and uses the packed precision
+    policy. 'master' disables gate rounding and 'cast' also rounds dWeight.
+    'single' and 'multi' apply ordered reductions only to the selected
+    stream count. All policies use the same unmodified input counts.
     """
+    if policy not in ("ordered", "single", "multi", "matched", "cast", "master"):
+        raise ValueError("unsupported dense convolution policy")
+    serial = (policy == "ordered" or (policy == "single" and streams == 1)
+              or (policy == "multi" and streams > 1))
+
+    def convolve(w):
+        if serial:
+            return _ordered_fp32(x, w, stride, padding, streams)
+        return F.conv2d(x, w, stride=stride, padding=padding)
+
     if x.is_cuda and torch.is_autocast_enabled():
         if x.dtype != torch.float32 or weight.dtype != torch.float32:
             raise ValueError("expected FP32 inputs and master weights")
         dtype = (torch.get_autocast_dtype("cuda") if hasattr(torch, "get_autocast_dtype")
                  else torch.get_autocast_gpu_dtype())
         with torch.autocast("cuda", enabled=False):
-            weight = _GateWeight.apply(weight, dtype)
-            return _ordered_fp32(x, weight, stride, padding, streams)
-    return _ordered_fp32(x, weight, stride, padding, streams)
+            if policy == "cast":
+                weight = weight.to(dtype).float()
+            elif policy != "master":
+                weight = _GateWeight.apply(weight, dtype)
+            return convolve(weight)
+    return convolve(weight)
 
 
 def _warp_split(x, weight, streams, stride, padding):
@@ -277,12 +296,13 @@ def _stream_counts(model):
     return counts
 
 
-def ordered_current(model):
+def ordered_current(model, *, policy="ordered"):
     """Return a dense convolution callback for torch_resnet(direct=...)."""
     counts = {model.get_submodule(k): n for k, n in _stream_counts(model).items()}
 
     def conv(frames, c):
-        return ordered_dense_conv2d(frames, c.weight, c.stride, c.padding, counts[c])
+        return ordered_dense_conv2d(frames, c.weight, c.stride, c.padding, counts[c],
+                                    policy=policy)
 
     return conv
 
@@ -293,14 +313,31 @@ class _OrderedSJConv(nn.Module):
         if (source.bias is not None or source.groups != 1 or source.dilation != (1, 1)
                 or source.padding_mode != "zeros" or source.step_mode != "m"):
             raise ValueError("unsupported SJ multi-step convolution")
+        self.policy = "ordered"
         self.weight = source.weight
         self.stride, self.padding, self.streams = source.stride, source.padding, streams
 
     def forward(self, x):
         if x.ndim != 5:
             raise ValueError("expected multi-step input")
-        y = ordered_dense_conv2d(x.flatten(0, 1), self.weight, self.stride, self.padding, self.streams)
+        y = ordered_dense_conv2d(x.flatten(0, 1), self.weight, self.stride, self.padding,
+                                 self.streams, policy=self.policy)
         return y.unflatten(0, x.shape[:2])
+
+
+@contextmanager
+def sj_convolution_policy(model, policy):
+    """Locally change only a diagnostic SJ model's dense convolutions."""
+    before = {m: m.policy for m in model.modules() if isinstance(m, _OrderedSJConv)}
+    if not before:
+        raise ValueError("expected an ordered SJ model")
+    try:
+        for m in before:
+            m.policy = policy
+        yield
+    finally:
+        for m, previous in before.items():
+            m.policy = previous
 
 
 def ordered_sj_model(model, backend):

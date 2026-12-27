@@ -58,6 +58,9 @@ def test_compiler_restored_on_exception(monkeypatch):
     with pytest.raises(RuntimeError, match="intentional"):
         with _compiler(True):
             assert config.cuda_compiler_options == ("--fmad=false",)
+            with _compiler(False, enable_fma=True):
+                assert config.cuda_compiler_options == ("--fmad=true",)
+            assert config.cuda_compiler_options == ("--fmad=false",)
             raise RuntimeError("intentional")
     assert config.cuda_compiler_options == ("--old-flag",)
 
@@ -243,3 +246,121 @@ def test_bf16_neuron_adapter_scoped_to_base_nodes(monkeypatch):
     with _sj_events(model, observe, fp32_cells=False):
         assert model(x).dtype == torch.bfloat16
     assert observed[-1] == (model[1], torch.bfloat16)
+
+
+def test_factor_controls_preserve_native_and_ordered():
+    from tools.compare_cifar_thresholds import _cases
+
+    base = list(_cases(False, False, True, True))
+    assert base == [("native", None, False, False), ("ordered", "ordered", True, False)]
+    fp32 = list(_cases(False, True, False, False))
+    assert fp32[:-1] == list(_cases(True, False, False, False))
+    assert fp32[-1] == ("ordered_fma", "ordered", False, True)
+    assert fp32[:2] == base
+    mixed = list(_cases(False, True, True, False))
+    assert mixed[:len(fp32)] == fp32
+    assert {k for k, *_ in mixed[len(fp32):]} == {
+        "cells", "bn_cells", "master", "cast", "matched", "matched_fastmath"}
+    multi = list(_cases(False, True, True, True))
+    assert multi[len(mixed):] == [("single", "single", True, False),
+                                  ("multi", "multi", True, False)]
+
+
+def test_factor_bn_observer_restores_on_error():
+    from tools.compare_cifar_thresholds import _bn_inputs
+
+    bn = torch.nn.BatchNorm2d(3).eval()
+    x = torch.ones(2, 3, 4, 4, dtype=torch.bfloat16)
+    with pytest.raises(RuntimeError, match="stop probe"):
+        with _bn_inputs(bn, promote=True) as observed:
+            assert bn(x).dtype == torch.float32
+            assert observed == {"torch.float32"}
+            raise RuntimeError("stop probe")
+    with _bn_inputs(bn, promote=False) as observed:
+        assert bn(x).dtype == torch.bfloat16
+        assert observed == {"torch.bfloat16"}
+
+
+def test_isolated_parameter_family_errors():
+    from tools.compare_cifar_thresholds import _gradient_roles
+
+    ref = {"stem.conv.weight": torch.tensor([3.]), "layer1.1.first.conv.weight": torch.tensor([4.]),
+           "stem.bn.weight": torch.ones(2), "layer1.0.second.cell.w": torch.tensor(0.),
+           "fc.bias": torch.ones(1)}
+    other = dict(ref, **{"stem.conv.weight": torch.tensor([4.])})
+    assert _gradient_roles(ref, other) == {"conv": .2, "bn": 0., "cell": None, "fc": 0.}
+    with pytest.raises(ValueError, match="unexpected"):
+        _gradient_roles({"new.weight": torch.ones(1)}, {})
+
+
+@pytest.mark.parametrize("streams", [1, 3])
+def test_reduction_selected_by_stream_count(streams, monkeypatch):
+    from tools import resnet_reference as ref
+
+    calls = []
+    ordered = ref._ordered_fp32
+
+    def trace(*args):
+        calls.append(args[-1])
+        return ordered(*args)
+
+    monkeypatch.setattr(ref, "_ordered_fp32", trace)
+    x = torch.ones(2, 3, 5, 5) * streams
+    w = torch.full((4, 3, 3, 3), .25)
+    for policy in ("master", "cast", "matched", "single", "multi", "ordered"):
+        calls.clear()
+        y = ref.ordered_dense_conv2d(x, w, (1, 1), (1, 1), streams, policy=policy)
+        assert y.equal(F.conv2d(x, w, padding=1))
+        active = ("single" if streams == 1 else "multi", "ordered")
+        assert calls == ([streams] if policy in active else [])
+    with pytest.raises(ValueError, match="policy"):
+        ref.ordered_dense_conv2d(x, w, (1, 1), (1, 1), streams, policy="unknown")
+
+
+def test_sj_reference_policy_is_local_and_restored():
+    from tools.resnet_reference import _OrderedSJConv, sj_convolution_policy
+
+    source = torch.nn.Conv2d(3, 4, 1, bias=False)
+    source.step_mode = "m"
+    first, second = (_OrderedSJConv(source, 3) for _ in range(2))
+    with pytest.raises(RuntimeError, match="stop probe"):
+        with sj_convolution_policy(first, "matched"):
+            assert first.policy == "matched" and second.policy == "ordered"
+            with sj_convolution_policy(first, "cast"):
+                assert first.policy == "cast"
+            assert first.policy == "matched"
+            raise RuntimeError("stop probe")
+    assert first.policy == "ordered"
+    with pytest.raises(ValueError, match="ordered SJ"):
+        with sj_convolution_policy(source, "master"):
+            pass
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA autocast required")
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_master_cast_and_matched_have_distinct_rounding(dtype):
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unavailable")
+    x = torch.ones(1, 1, 1, 1, device="cuda", requires_grad=True)
+    w = torch.full_like(x, 1.123456, requires_grad=True)
+    dy = torch.full_like(x, .123456)
+    with torch.backends.cudnn.flags(enabled=True, allow_tf32=False):
+        for policy in ("master", "cast", "matched"):
+            with torch.autocast("cuda", dtype=dtype):
+                y = ordered_dense_conv2d(x, w, (1, 1), (0, 0), policy=policy)
+                assert torch.is_autocast_enabled() and y.dtype == torch.float32
+            dx, dw = torch.autograd.grad(y, (x, w), dy)
+            forward_weight = w if policy == "master" else w.to(dtype).float()
+            assert y.equal(forward_weight) and dx.equal(dy * forward_weight)
+            assert dw.equal(dy.to(dtype).float() if policy == "cast" else dy)
+
+
+def test_cast_vs_matched_uses_matched_denominator():
+    from tools.compare_cifar_thresholds import _cast_delta
+
+    logits, bn = torch.ones(1, 2), {"running_mean": torch.ones(1)}
+    left = logits, 1., {"stem.conv.weight": torch.tensor([3.])}, bn
+    right = logits, 1., {"stem.conv.weight": torch.tensor([4.])}, bn
+    delta = _cast_delta(left, right)
+    assert delta["max_abs_bn"] == delta["max_abs_logits"] == delta["loss_delta"] == 0
+    assert delta["grad_l2"] == delta["grad_l2_by_role"]["conv"] == 1. / 3.

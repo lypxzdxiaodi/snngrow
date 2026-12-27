@@ -12,7 +12,7 @@ from .conv import PackedConv2d
 from .neurons import PackedPLIFCell
 from .packed import PackedSpikes
 from .resnet import PackedBasicBlock, PackedResNet, _IdentityInput
-from .schedule import apply_schedule
+from .schedule import _precision, _profile_add, apply_schedule
 from .terms import sum_current
 
 
@@ -138,6 +138,13 @@ class PackedInference:
     without a GPU synchronization. By default the returned logits own storage.
     Supply out= to reuse caller-owned contiguous [N, classes] storage.
 
+    tune_add=True profiles eligible two- and three-stream SEW-ADD layers
+    once, before graph capture, on the example spikes. Only an ordered
+    kernel with bitwise-identical currents and >3% lower median latency
+    can replace automatic dispatch. Explicit backends and existing plans
+    take priority. Inspect add_profile for the per-layer measurements.
+    This is a latency heuristic, not an energy guarantee.
+
     compact=True packs large convolution filters into one independent FP32
     allocation. With fuse=True and a current extension it also fuses both
     projection normalizations and the numeric shortcut sum into firing.
@@ -147,7 +154,7 @@ class PackedInference:
 
     @torch.inference_mode(False)
     @torch.no_grad()
-    def __init__(self, model, example, *, graph=True, fuse=True, compact=True):
+    def __init__(self, model, example, *, graph=True, fuse=True, compact=True, tune_add=False):
         if not isinstance(model, PackedResNet):
             raise TypeError("expected PackedResNet")
         if any(m.training for m in model.modules()):
@@ -155,8 +162,8 @@ class PackedInference:
         _check_input(example)
         if example.shape[2] != model.in_channels:
             raise ValueError("input channels do not match the network")
-        if any(type(v) is not bool for v in (graph, fuse, compact)):
-            raise TypeError("graph, fuse and compact must be booleans")
+        if any(type(v) is not bool for v in (graph, fuse, compact, tune_add)):
+            raise TypeError("graph, fuse, compact and tune_add must be booleans")
         self.device = example.device
         if self.device.type != "cuda" or any(
                 t.device != self.device or t.is_floating_point() and t.dtype != torch.float32
@@ -184,6 +191,16 @@ class PackedInference:
             self.model = _snapshot(model, compact)
             if self.model._plans or self.model.memory_efficient == "auto":
                 apply_schedule(self.model, example)
+            self.add_profile = {}
+            key = (example.shape, str(example.device), _precision())
+            if (tune_add and self.model.sew == "ADD" and self.model.add_backend == "auto"
+                    and key not in self.model._plans):
+                counts = torch.tensor([bin(i).count("1") for i in range(256)],
+                                      device=self.device, dtype=torch.uint8)
+                self.add_profile = _profile_add(self.model, example, counts, "ordered", verify=True)
+                for name, row in self.add_profile.items():
+                    if row["use_alternative"]:
+                        self.model.get_submodule(name).add_backend = "ordered"
             # Fix the shape-specific ADD dispatch before tracing the snapshot.
             self.model._plans.clear()
             self.model.memory_efficient = False

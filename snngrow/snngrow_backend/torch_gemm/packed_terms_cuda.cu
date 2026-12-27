@@ -215,6 +215,53 @@ __global__ void spatial(Terms p, const Scalar* __restrict__ w, float* __restrict
     }
 }
 
+// A warp covers four adjacent output rows at stride two. The first
+// sixteen lanes inspect plane two, the rest inspect plane three. Each
+// lane reduces the nine input rows of one channel, so one ballot gives
+// both overlap masks for a 16-channel tile. A clear bit proves that the
+// whole warp can omit this plane for that channel.
+__device__ __forceinline__ unsigned overlap_planes(const unsigned (&tile)[3][16 * 33], int stripe) {
+    const int lane = threadIdx.x % 32;
+    const int first = (lane % 16) * 33 + stripe;
+    unsigned bits = 0;
+    #pragma unroll
+    for (int r = 0; r < 9; ++r) bits |= tile[1 + lane / 16][first + r];
+    return __ballot_sync(0xffffffffu, bits != 0);
+}
+
+// Each thread accumulates two pixels and sixteen filters. Keep each
+// mask live across both eight-filter fragments. The innermost update
+// still executes one rounded FP32 addition per active bit in tap order.
+template <int Active>
+__device__ __forceinline__ void add_triple_channel(
+    Fragment<16> (&sum)[2], const Fragment<8>* filter,
+    const unsigned (&tile)[3][16 * 33], int c, int y, int x) {
+    #pragma unroll
+    for (int r = 0; r < 3; ++r) {
+        unsigned masks[Active];
+        #pragma unroll
+        for (int t = 0; t < Active; ++t) masks[t] = tile[t][c * 33 + 2 * y + r];
+        #pragma unroll
+        for (int s = 0; s < 3; ++s) {
+            #pragma unroll
+            for (int t = 0; t < Active; ++t) {
+                #pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    const unsigned tap = 1u << (2 * j + s);
+                    const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                    #pragma unroll
+                    for (int q = 0; q < 2; ++q) {
+                        const auto f = filter[(q * 16 + c) * 9 + r * 3 + s];
+                        #pragma unroll
+                        for (int o = 0; o < 8; ++o)
+                            if (masks[t] & bit) sum[j][q * 8 + o] += f[o];
+                    }
+                }
+            }
+        }
+    }
+}
+
 // A CTA covers a strip of output rows and up to sixteen output channels. Load
 // one packed word per source row, including the vertical halo, then
 // broadcast each OIHW fragment to the output pixels in every warp.
@@ -238,7 +285,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     constexpr int taps = K * K, ow = Width / S;
     // Keep four dense channels together even when the sparse-tile
     // shortcut prevents automatic unrolling of the outer loop.
-    constexpr int group = triple ? 2 : (Outputs == 16 ? 4 : 1);
+    constexpr int group = Outputs == 16 ? 4 : 1;
     constexpr int channel_unroll = many ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
     // A 1x1 projection reads only the selected rows. Overlapping 3x3
     // windows consume one shared strip instead of one patch per output.
@@ -378,21 +425,66 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
         } else {
             __syncthreads();
         }
-        #pragma unroll channel_unroll
-        for (int first = 0; first < chunk; first += group) {
-            #pragma unroll
-            for (int channel = 0; channel < group; ++channel) {
-                const int c = first + channel;
-                if constexpr (full || triple) {
-                    // All lanes in this warp consume the same input channel.
-                    // If the three rows have no overlap in any lane, only
-                    // the first bit plane can contribute to this channel.
-                    const int top = c * lines + y * S;
-                    const unsigned overlap = tile[1][top] | tile[1][top + 1] | tile[1][top + 2];
-                    if (!__any_sync(0xffffffffu, overlap != 0)) {
-                        #pragma unroll
-                        for (int r = 0; r < K; ++r) {
-                            const unsigned bits = tile[0][top + r];
+        if constexpr (triple) {
+            static_assert(chunk == 16 && lines == 33 && threads == 128);
+            const unsigned planes = overlap_planes(tile, (tid / 32) * 8);
+            #pragma unroll 2
+            for (int c = 0; c < chunk; ++c) {
+                if (planes & (1u << (c + 16)))
+                    add_triple_channel<3>(sum, filter, tile, c, y, x);
+                else if (planes & (1u << c))
+                    add_triple_channel<2>(sum, filter, tile, c, y, x);
+                else
+                    add_triple_channel<1>(sum, filter, tile, c, y, x);
+            }
+        } else {
+            #pragma unroll channel_unroll
+            for (int first = 0; first < chunk; first += group) {
+                #pragma unroll
+                for (int channel = 0; channel < group; ++channel) {
+                    const int c = first + channel;
+                    if constexpr (full) {
+                        // All lanes in this warp consume the same input channel.
+                        // If the three rows have no overlap in any lane, only
+                        // the first bit plane can contribute to this channel.
+                        const int top = c * lines + y * S;
+                        const unsigned overlap = tile[1][top] | tile[1][top + 1] | tile[1][top + 2];
+                        if (!__any_sync(0xffffffffu, overlap != 0)) {
+                            #pragma unroll
+                            for (int r = 0; r < K; ++r) {
+                                const unsigned bits = tile[0][top + r];
+                                #pragma unroll
+                                for (int s = 0; s < K; ++s) {
+                                    #pragma unroll
+                                    for (int q = 0; q < packs; ++q) {
+                                        const auto f = filter[(q * chunk + c) * taps + r * K + s];
+                                        #pragma unroll
+                                        for (int j = 0; j < Pixels; ++j) {
+                                            const unsigned tap = 1u << (j * S + s);
+                                            const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                            #pragma unroll
+                                            for (int o = 0; o < fragment; ++o)
+                                                if (bits & bit) sum[j][q * fragment + o] += f[o];
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                    #pragma unroll
+                    for (int r = 0; r < K; ++r) {
+                        const int i = c * lines + (K == 1 ? y : y * S + r);
+                        if constexpr (Width != 8) {
+                            unsigned masks[streams];
+                            #pragma unroll
+                            for (int t = 0; t < streams; ++t) {
+                                const unsigned bits = tile[t][i];
+                                if constexpr (wide)
+                                    masks[t] = bits;
+                                else
+                                    masks[t] = K == 1 ? bits >> x : (x ? bits >> (x - 1) : bits << 1);
+                            }
                             #pragma unroll
                             for (int s = 0; s < K; ++s) {
                                 #pragma unroll
@@ -400,57 +492,26 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                                     const auto f = filter[(q * chunk + c) * taps + r * K + s];
                                     #pragma unroll
                                     for (int j = 0; j < Pixels; ++j) {
+                                        // Reuse lane-local selectors across all
+                                        // channels, rows and streams. Padding at
+                                        // either edge gives a zero selector.
                                         const unsigned tap = 1u << (j * S + s);
-                                        const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                                        const unsigned bit = wide ? (x ? tap << (x - 1) : tap >> 1) : tap;
                                         #pragma unroll
-                                        for (int o = 0; o < fragment; ++o)
-                                            if (bits & bit) sum[j][q * fragment + o] += f[o];
+                                        for (int t = 0; t < streams; ++t) {
+                                            #pragma unroll
+                                            for (int o = 0; o < fragment; ++o)
+                                                if (masks[t] & bit) sum[j][q * fragment + o] += f[o];
+                                        }
                                     }
                                 }
                             }
-                        }
-                        continue;
-                    }
-                }
-                #pragma unroll
-                for (int r = 0; r < K; ++r) {
-                    const int i = c * lines + (K == 1 ? y : y * S + r);
-                    if constexpr (Width != 8) {
-                        unsigned masks[streams];
-                        #pragma unroll
-                        for (int t = 0; t < streams; ++t) {
-                            const unsigned bits = tile[t][i];
-                            if constexpr (wide)
-                                masks[t] = bits;
-                            else
-                                masks[t] = K == 1 ? bits >> x : (x ? bits >> (x - 1) : bits << 1);
-                        }
-                        #pragma unroll
-                        for (int s = 0; s < K; ++s) {
+                        } else {
+                            const unsigned counts = x ? tile[0][i] >> (4 * (x - 1)) : tile[0][i] << 4;
                             #pragma unroll
-                            for (int q = 0; q < packs; ++q) {
-                                const auto f = filter[(q * chunk + c) * taps + r * K + s];
-                                #pragma unroll
-                                for (int j = 0; j < Pixels; ++j) {
-                                    // Reuse lane-local selectors across all
-                                    // channels, rows and streams. Padding at
-                                    // either edge gives a zero selector.
-                                    const unsigned tap = 1u << (j * S + s);
-                                    const unsigned bit = wide ? (x ? tap << (x - 1) : tap >> 1) : tap;
-                                    #pragma unroll
-                                    for (int t = 0; t < streams; ++t) {
-                                        #pragma unroll
-                                        for (int o = 0; o < fragment; ++o)
-                                            if (masks[t] & bit) sum[j][q * fragment + o] += f[o];
-                                    }
-                                }
-                            }
+                            for (int s = 0; s < 3; ++s)
+                                add<4, Max>(sum[0], filter[c * 9 + r * 3 + s], (counts >> (4 * s)) & 15u);
                         }
-                    } else {
-                        const unsigned counts = x ? tile[0][i] >> (4 * (x - 1)) : tile[0][i] << 4;
-                        #pragma unroll
-                        for (int s = 0; s < 3; ++s)
-                            add<4, Max>(sum[0], filter[c * 9 + r * 3 + s], (counts >> (4 * s)) & 15u);
                     }
                 }
             }

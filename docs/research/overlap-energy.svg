@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 650" width="1100" height="650" role="img" aria-labelledby="title desc">
+<title id="title">What drives energy per convolution?</title><desc id="desc">RTX 4090    /    N = 128    /    FP32    /    32 × 32    /    64 inputs    /    3 × 3 kernel    /    gross board mJ per forward</desc>
+<rect width="1100" height="650" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif" fill="#132d44">
+<text x="32" y="44" font-weight="720" font-size="27" fill="#173148" text-anchor="start">What drives energy per convolution?</text>
+<text x="32" y="74" font-weight="440" font-size="17" fill="#49627a" text-anchor="start">RTX 4090    /    N = 128    /    FP32    /    32 × 32    /    64 inputs    /    3 × 3 kernel    /    gross board mJ per forward</text>
+<rect x="38" y="99" width="16" height="16" rx="3" fill="#00806e"/>
+<text x="62" y="113" font-weight="620" font-size="17" fill="#173148" text-anchor="start">Packed</text>
+<rect x="209" y="99" width="16" height="16" rx="3" fill="#426489"/>
+<text x="233" y="113" font-weight="620" font-size="17" fill="#173148" text-anchor="start">cuDNN, pre-summed</text>
+<rect x="505" y="99" width="16" height="16" rx="3" fill="#a65b20"/>
+<text x="529" y="113" font-weight="620" font-size="17" fill="#173148" text-anchor="start">Dense sum + cuDNN</text>
+<rect x="818" y="99" width="16" height="16" rx="3" fill="#8ba0b3"/>
+<text x="842" y="113" font-weight="620" font-size="17" fill="#173148" text-anchor="start">Previous packed</text>
+<text x="31" y="153" font-weight="670" font-size="18" fill="#173148" text-anchor="start">2 streams   ·   stride 1   ·   64 outputs</text>
+<rect x="31" y="166" width="508" height="84" rx="5" fill="#fff"/>
+<text x="42" y="212" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">1%  separate</text>
+<rect x="163" y="188" width="110.58" height="15" rx="2" fill="#00806e"/>
+<text x="523" y="202" font-weight="650" font-size="17" fill="#173148" text-anchor="end">79.0</text>
+<rect x="163" y="212" width="147.7" height="15" rx="2" fill="#426489"/>
+<text x="523" y="226" font-weight="650" font-size="17" fill="#173148" text-anchor="end">105.5</text>
+<rect x="31" y="258" width="508" height="84" rx="5" fill="#fff"/>
+<text x="42" y="304" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">1%  identical</text>
+<rect x="163" y="280" width="168.7" height="15" rx="2" fill="#00806e"/>
+<text x="523" y="294" font-weight="650" font-size="17" fill="#173148" text-anchor="end">120.5</text>
+<rect x="163" y="304" width="148.7" height="15" rx="2" fill="#426489"/>
+<text x="523" y="318" font-weight="650" font-size="17" fill="#173148" text-anchor="end">106.2</text>
+<rect x="31" y="350" width="508" height="84" rx="5" fill="#fff"/>
+<text x="42" y="396" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">6%  separate</text>
+<rect x="163" y="372" width="160.2" height="15" rx="2" fill="#00806e"/>
+<text x="523" y="386" font-weight="650" font-size="17" fill="#173148" text-anchor="end">114.4</text>
+<rect x="163" y="396" width="142.78" height="15" rx="2" fill="#426489"/>
+<text x="523" y="410" font-weight="650" font-size="17" fill="#173148" text-anchor="end">102.0</text>
+<rect x="31" y="442" width="508" height="84" rx="5" fill="#fff"/>
+<text x="42" y="488" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">80%  separate</text>
+<rect x="163" y="452" width="261.79" height="15" rx="2" fill="#00806e"/>
+<text x="523" y="466" font-weight="650" font-size="17" fill="#173148" text-anchor="end">187.0</text>
+<rect x="163" y="476" width="144.72" height="15" rx="2" fill="#426489"/>
+<text x="523" y="490" font-weight="650" font-size="17" fill="#173148" text-anchor="end">103.4</text>
+<rect x="163" y="500" width="207.72" height="15" rx="2" fill="#a65b20"/>
+<text x="523" y="514" font-weight="650" font-size="17" fill="#173148" text-anchor="end">148.4</text>
+<text x="561" y="153" font-weight="670" font-size="18" fill="#173148" text-anchor="start">3 streams   ·   stride 2   ·   128 outputs</text>
+<rect x="561" y="166" width="508" height="84" rx="5" fill="#fff"/>
+<text x="572" y="212" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">1%  separate</text>
+<rect x="693" y="188" width="71.21" height="15" rx="2" fill="#00806e"/>
+<text x="1053" y="202" font-weight="650" font-size="17" fill="#173148" text-anchor="end">50.9</text>
+<rect x="693" y="212" width="104.6" height="15" rx="2" fill="#426489"/>
+<text x="1053" y="226" font-weight="650" font-size="17" fill="#173148" text-anchor="end">74.7</text>
+<rect x="561" y="258" width="508" height="84" rx="5" fill="#fff"/>
+<text x="572" y="304" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">1%  identical</text>
+<rect x="693" y="280" width="125.49" height="15" rx="2" fill="#00806e"/>
+<text x="1053" y="294" font-weight="650" font-size="17" fill="#173148" text-anchor="end">89.6</text>
+<rect x="693" y="304" width="113.58" height="15" rx="2" fill="#426489"/>
+<text x="1053" y="318" font-weight="650" font-size="17" fill="#173148" text-anchor="end">81.1</text>
+<rect x="561" y="350" width="508" height="84" rx="5" fill="#fff"/>
+<text x="572" y="396" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">6%  separate</text>
+<rect x="693" y="360" width="115.65" height="15" rx="2" fill="#00806e"/>
+<text x="1053" y="374" font-weight="650" font-size="17" fill="#173148" text-anchor="end">82.6</text>
+<rect x="693" y="384" width="112.74" height="15" rx="2" fill="#426489"/>
+<text x="1053" y="398" font-weight="650" font-size="17" fill="#173148" text-anchor="end">80.5</text>
+<rect x="693" y="408" width="141.49" height="15" rx="2" fill="#8ba0b3"/>
+<text x="1053" y="422" font-weight="650" font-size="17" fill="#173148" text-anchor="end">101.1</text>
+<rect x="561" y="442" width="508" height="84" rx="5" fill="#fff"/>
+<text x="572" y="488" font-weight="620" font-size="16" fill="#49627a" text-anchor="start">80%  separate</text>
+<rect x="693" y="452" width="205.71" height="15" rx="2" fill="#00806e"/>
+<text x="1053" y="466" font-weight="650" font-size="17" fill="#173148" text-anchor="end">146.9</text>
+<rect x="693" y="476" width="110.11" height="15" rx="2" fill="#426489"/>
+<text x="1053" y="490" font-weight="650" font-size="17" fill="#173148" text-anchor="end">78.6</text>
+<rect x="693" y="500" width="195.74" height="15" rx="2" fill="#a65b20"/>
+<text x="1053" y="514" font-weight="650" font-size="17" fill="#173148" text-anchor="end">139.8</text>
+<text x="38" y="570" font-weight="500" font-size="16" fill="#49627a" text-anchor="start">Separate streams use independent draws. Identical streams reuse the same spike mask. Lower values use less energy.</text>
+<text x="38" y="600" font-weight="500" font-size="16" fill="#49627a" text-anchor="start">Each bar pools four paced windows. All bars share a zero baseline and scale. The 6% control used the P9.14 kernel.</text>
+<text x="38" y="628" font-weight="500" font-size="16" fill="#49627a" text-anchor="start">Only the orange bars include summing dense streams. All bars include pauses and idle board power at ~1/3 duty.</text>
+</g></svg>

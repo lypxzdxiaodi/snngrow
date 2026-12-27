@@ -193,3 +193,35 @@ def test_stream_and_storage_guards():
         assert torch.cuda.max_memory_allocated() == used
     with pytest.raises(RuntimeError, match="stream"):
         runner(x)
+
+
+@gpu
+@torch.no_grad()
+@pytest.mark.parametrize("graph", [False, True])
+def test_frozen_add_profile_matches_new_batches(graph):
+    x = PackedSpikes.from_bool(torch.rand(4, 4, 3, 32, 32, device="cuda") < .8)
+    model = PackedResNet((2, 1), widths=(32, 64), small_stem=True, num_classes=7,
+                         device="cuda", sew="ADD", memory_efficient="auto").eval()
+    base = PackedInference(model, x, graph=graph)
+    runner = PackedInference(model, x, graph=graph, tune_add=True)
+    assert not base.add_profile and runner.add_profile
+    assert not model._plans and model._active_schedule is None
+    for name, row in runner.add_profile.items():
+        assert row["bitwise_equal"]
+        assert row["alternative"] == "ordered"
+        assert model.get_submodule(name).add_backend == "auto"
+        timing = row["median_us"]
+        assert row["use_alternative"] == (timing["ordered"] < .97 * timing["auto"])
+    for rate in (0., .01, .8, 1.):
+        test = PackedSpikes.from_bool(torch.rand(x.shape, device=x.device) < rate)
+        torch.testing.assert_close(runner(test), base(test), rtol=0, atol=0)
+
+
+@gpu
+@torch.no_grad()
+def test_inference_tuning_preserves_explicit_routes():
+    model = make(sew="ADD", add_backend="ordered")
+    x = PackedSpikes.from_bool(torch.rand(1, 2, 3, 16, 16, device="cuda") < .5)
+    assert not PackedInference(model, x, graph=False, tune_add=True).add_profile
+    with pytest.raises(TypeError, match="tune_add"):
+        PackedInference(model, x, tune_add=1)

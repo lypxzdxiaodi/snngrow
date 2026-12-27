@@ -208,3 +208,28 @@ def test_ordered_short_batch_dispatch(ext, dtype, terms, n, oc):
         expected = ext.packed_terms_cuda(*args)
         actual = ext.packed_ordered_cuda(*args)
         assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("terms,stride,oc", [(2, 1, 64), (3, 2, 128)])
+def test_ordered_warp_overlap_boundaries(ext, dtype, terms, stride, oc):
+    # Only one bit per channel. Sweep all rows, including shared halo rows
+    # between adjacent warps, and both ends of every 16/32-channel chunk.
+    shape = (64, 64, 32, 32)
+    gen = torch.Generator(device="cuda").manual_seed(915)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        n = torch.arange(64, device="cuda")[:, None]
+        c = torch.arange(64, device="cuda")[None, :]
+        y = (n + c) % 32
+        x = (n // 32 + c) % 2 * 31
+        counts = 1 + (n + 2 * c) % terms
+        xs = []
+        for t in range(terms):
+            mask = torch.zeros(shape, dtype=torch.bool, device="cuda")
+            mask[n, c, y, x] = ((t + c) % terms) < counts
+            xs.append(ext.pack_cuda(mask))
+        w = torch.randn(oc, 64, 3, 3, generator=gen, device="cuda").to(dtype)
+        args = xs, w, shape, (stride, stride), (1, 1), (1, 1), 1
+        expected = ext.packed_terms_cuda(*args)
+        actual = ext.packed_ordered_cuda(*args)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))

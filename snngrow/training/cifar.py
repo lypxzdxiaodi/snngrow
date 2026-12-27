@@ -432,17 +432,17 @@ def main(argv=None):
     return _execute(*_arguments(argv))
 
 
-def _execute(a, saved, *, verbose=True):
+def _execute(a, saved, *, verbose=True, model=None, on_epoch_end=None):
     previous = torch.backends.cudnn.deterministic
     try:
         if a.deterministic_cudnn:
             torch.backends.cudnn.deterministic = True
-        return _run(a, saved, verbose=verbose)
+        return _run(a, saved, verbose=verbose, model=model, on_epoch_end=on_epoch_end)
     finally:
         torch.backends.cudnn.deterministic = previous
 
 
-def _run(a, saved, *, verbose=True):
+def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
     random.seed(a.seed)
     np.random.seed(a.seed)
     torch.random.default_generator.manual_seed(a.seed)
@@ -455,8 +455,10 @@ def _run(a, saved, *, verbose=True):
     config = {key: getattr(a, key) for key in _CONFIG}
     config["data"] = str(a.data)
     model_config = _model_config(a)
-    model = _build_model(a, saved)
-    completed = 0
+    attached = model is not None
+    if not attached:
+        model = _build_model(a, saved)
+    completed = getattr(model, "_cifar_epoch", 0) if a.eval_only else 0
     best = -1.
     if saved is not None:
         completed, best = saved["epoch"], saved["best_top1"]
@@ -476,6 +478,12 @@ def _run(a, saved, *, verbose=True):
         return result
 
     metrics = _output(a)
+    if attached:
+        # Accept the caller's initialized weights on a fresh run. Explicit
+        # resume restores the same state as the CLI, including calibration.
+        if saved is not None:
+            model.load_state_dict(saved["model"], strict=True)
+        model.clear_schedule_()
     optimizer = torch.optim.SGD(model.parameters(), lr=a.lr, momentum=a.momentum,
                                 weight_decay=a.weight_decay)
     updates = 0
@@ -520,11 +528,28 @@ def _run(a, saved, *, verbose=True):
         updates = 0
         old_report = training_graph.report if training_graph else None
         lr = optimizer.param_groups[0]["lr"]
-        scores, report = _epoch(a, model, train, encoder, optimizer=optimizer, scaler=scaler,
-                                calibrate=a.calibrate and epoch == completed + 1,
-                                previous=calibration, training_graph=training_graph)
+        try:
+            scores, report = _epoch(a, model, train, encoder, optimizer=optimizer, scaler=scaler,
+                                    calibrate=a.calibrate and epoch == completed + 1,
+                                    previous=calibration, training_graph=training_graph)
+        finally:
+            if attached:
+                # Gradients can borrow the complete graph-private pool.
+                # Do not pin that storage through a caller-owned parameter.
+                model.zero_grad(set_to_none=True)
         if report is not None:
             calibration = report
+        # _epoch synchronizes the training stream for its metric totals.
+        # Retain only bounded, tensor-free metadata once no replay remains.
+        # Never release the pool between epochs that can reuse the graph.
+        graph_stats = graph_plan = None
+        if training_graph is not None and training_graph.graph is not None:
+            graph_stats = training_graph.graph.reuse_stats
+            graph_plan = training_graph.graph.pool_plan
+            if epoch == stop:
+                if not attached:
+                    model.zero_grad(set_to_none=True)
+                training_graph.graph = None
         updates += scores["captured_optimizer_steps"]
         scores["optimizer_steps"] = updates
         scores["skipped_steps"] = scores["batches"] - updates
@@ -536,8 +561,8 @@ def _run(a, saved, *, verbose=True):
         if training_graph is not None:
             result["graph_policy"] = training_graph.policy
             changed = training_graph.report is not old_report
-            if training_graph.graph is not None and a.compact_pool and (changed or epoch == completed + 1):
-                result["graph_pool"] = training_graph.graph.reuse_stats
+            if graph_stats is not None and a.compact_pool and (changed or epoch == completed + 1):
+                result["graph_pool"] = graph_stats
             if changed:
                 result["execution_calibration"] = training_graph.report
         if report is not None:
@@ -549,8 +574,8 @@ def _run(a, saved, *, verbose=True):
         if training_graph is not None:
             if training_graph.report is not None:
                 state["execution_calibration"] = training_graph.report
-            if training_graph.graph is not None and training_graph.graph.pool_plan is not None:
-                state["graph_pool_plan"] = training_graph.graph.pool_plan
+            if graph_plan is not None:
+                state["graph_pool_plan"] = graph_plan
         if improved:
             _save(state, a.output / "best.pt")
         _save(state, a.output / "last.pt")
@@ -558,4 +583,6 @@ def _run(a, saved, *, verbose=True):
             log.write(json.dumps(result) + "\n")
         if verbose:
             print(json.dumps(result), flush=True)
+        if on_epoch_end is not None:
+            on_epoch_end(result)
     return result

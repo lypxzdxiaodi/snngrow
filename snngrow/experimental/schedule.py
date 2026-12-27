@@ -52,8 +52,8 @@ def _eligible_add(unit):
 
 
 @torch.no_grad()
-def _profile_add(net, x, counts, alternative):
-    """Observe each real ADD input on the disposable training copy.
+def _profile_add(net, x, counts, alternative, *, verify=False):
+    """Observe each real ADD input on a disposable copy or frozen snapshot.
 
     Only compare aligned spatial kernels. Never dispatch the generic
     counted fallback automatically or time anything in production forward.
@@ -91,8 +91,16 @@ def _profile_add(net, x, counts, alternative):
     report = {}
     for name, (terms, conv) in probes.items():
         samples = {"auto": [], alternative: []}
-        for mode in samples:
-            sum_current(terms, conv, mode)
+        if verify:
+            # Inference preparation has no gradient probe. Check every
+            # FP32 current bit, not only final predictions after the gate.
+            original = sum_current(terms, conv, "auto")[0]
+            trial = sum_current(terms, conv, alternative)[0]
+            matches = torch.equal(original.view(torch.int32), trial.view(torch.int32))
+            del original, trial
+        else:
+            for mode in samples:
+                sum_current(terms, conv, mode)
         events = []
         for i in range(6):
             for mode in (samples if i % 2 == 0 else reversed(samples)):
@@ -109,6 +117,9 @@ def _profile_add(net, x, counts, alternative):
         rates = [counts[t._data.long()].sum().item() / math.prod(t.shape) for t in terms]
         report[name] = dict(shape=list(terms[0].shape), rates=rates, median_us=us,
                             alternative=alternative, use_alternative=us[alternative] < .97 * us["auto"])
+        if verify:
+            report[name]["bitwise_equal"] = matches
+            report[name]["use_alternative"] &= matches
         # Retain the old field for consumers of the v1 guarded report.
         report[name]["counted"] = alternative == "counted" and report[name]["use_alternative"]
     return report
