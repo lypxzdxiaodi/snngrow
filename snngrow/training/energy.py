@@ -3,11 +3,36 @@
 import math
 from statistics import median
 
+from .registry import _BUILTINS
+
+
+_POLICIES = ("saved", "replay", "graph_sgd")
+_CHOICES = {
+    "dataset": ("cifar10", "cifar100"), "model": _BUILTINS, "dtype": ("FP32",),
+    "cifar_loader": ("batch", "torchvision"), "encoding": ("rate", "latency"),
+    "bn_mode": ("torch", "fused", "stats"),
+    "add_backend": ("auto", "counted", "ordered", "separate", "fused"),
+}
+# Reports before P12.9 have a checkpoint hash but not these model/split fields.
+_ARCH = ("profile", "neuron", "cnf", "val_size")
+_COUNTS = ("batch", "steps", "epochs")
+_INDICES = ("source_epoch", "device_index", "workers", "seed", "validation_seed",
+            "train_batches", "eval_batches")
+_STRINGS = ("gpu", "torch", "cupy", "protocol")
+_SETTINGS = (*_CHOICES, *_COUNTS, *_INDICES, *_STRINGS, "duty", "lr", "momentum",
+             "weight_decay", "limited", "tf32", "source_sha256")
+
 
 def _positive(x, zero=False):
     if type(x) not in (int, float) or not math.isfinite(x) or x < 0 or (not zero and not x):
         raise ValueError("expected a finite measurement in range")
     return x
+
+
+def _count(n, minimum=1):
+    if type(n) is not int or n < minimum:
+        raise ValueError("invalid integer counter")
+    return n
 
 
 def _fingerprint(value):
@@ -17,98 +42,185 @@ def _fingerprint(value):
     return value
 
 
-def _sample(report, name, steps):
-    rows = report["results"][name]
-    if (not rows or len(rows) != report["epochs"] or report["dtype"] != "FP32"
-            or report["cifar_loader"] not in ("batch", "torchvision")
-            or type(report["batch"]) is not int or report["batch"] < 1):
-        raise ValueError("expected complete FP32 benchmark reports")
+def _settings(report):
+    config = {k: report[k] for k in _SETTINGS}
+    _fingerprint(config["source_sha256"])
+    for key, values in _CHOICES.items():
+        if config[key] not in values:
+            raise ValueError(f"invalid benchmark setting {key}")
+    for key in _COUNTS:
+        _count(config[key])
+    for key in _INDICES:
+        _count(config[key], 0)
+    _positive(config["lr"])
+    _positive(config["momentum"], zero=True)
+    _positive(config["weight_decay"], zero=True)
+    if (not .1 <= _positive(config["duty"]) <= .75
+            or config["tf32"] is not False
+            or config["limited"] is not bool(config["train_batches"] or config["eval_batches"])
+            or max(config["seed"], config["validation_seed"]) >= 2**32
+            or any(not isinstance(config[k], str) or not config[k].strip() for k in _STRINGS)):
+        raise ValueError("invalid benchmark configuration")
+    if any(k in report for k in _ARCH):
+        config.update({k: report[k] for k in _ARCH})
+        if (config["profile"] != "full" or config["neuron"] not in ("if", "plif")
+                or config["cnf"] not in ("ADD", "AND", "IAND", "OR")
+                or _count(config["val_size"]) >= 50000):
+            raise ValueError("invalid benchmark architecture or split")
+    return config
+
+
+def _phase(config, row, train):
+    batch = config["batch"]
+    limit = config["train_batches" if train else "eval_batches"]
+    n = _count(row["batches"])
+    samples = _count(row["samples"])
+    if "val_size" in config:
+        size = 50000 - config["val_size"] if train else config["val_size"]
+        if samples != min(size, limit * batch or size):
+            raise ValueError("sample count disagrees with measured split or batch limit")
+    if ((limit and n > limit) or _count(row["updates"], 0) != (n if train else 0)
+            or (train and samples != batch * n)
+            or not batch * (n - 1) < samples <= batch * n
+            or _positive(row["active_seconds"]) > _positive(row["seconds"])
+            or _positive(row["top1"], zero=True) > 100
+            or _positive(row["peak_allocated_MiB"]) > _positive(row["peak_reserved_MiB"])):
+        raise ValueError("invalid phase measurements or incomplete training batch")
+    _positive(row["loss"], zero=True)
+    _positive(row["energy_J"])
+    return n, samples, _fingerprint(row["input_sha256"])
+
+
+def _sample(config, name, rows, steps):
+    if not isinstance(rows, list) or len(rows) != config["epochs"]:
+        raise ValueError("incomplete epoch sequence")
     graph = name == "graph_sgd"
-    signature = []
-    joules = active = peak = updates = 0
+    signature, timings = [], []
+    joules = active = wall = peak = updates = 0
     for i, epoch in enumerate(rows):
-        tr = epoch["train"]
+        tr, val = epoch["train"], epoch["validation"]
+        signature.append((_phase(config, tr, True), _phase(config, val, False)))
+        if graph:
+            _positive(tr["step_ms"])
+            if "backward_ms" in tr or "update_ms" in tr:
+                raise ValueError("graph replay must report one composite training time")
+        else:
+            _positive(tr["backward_ms"])
+            _positive(tr["update_ms"])
         n = tr["updates"]
-        if (not math.isfinite(tr["loss"]) or not 0 <= tr["top1"] <= 100
-                or type(n) is not int or n <= 0 or n != tr["batches"]
-                or tr["samples"] != report["batch"] * n
-                or tr["active_seconds"] > _positive(tr["seconds"])
-                or (graph and (tr["graph_updates"] != n or tr["eager_updates"]))
-                or (not graph and tr.get("graph_updates"))
-                or ("graph_setup" in tr) != (graph and i == 0)):
-            raise ValueError("requires full training batches and matching update counters")
-        signature.append((n, _fingerprint(tr["input_sha256"])))
+        if ((graph and (_count(tr["graph_updates"]) != n or _count(tr["eager_updates"], 0)))
+                or (not graph and ("graph_updates" in tr or "eager_updates" in tr or "step_ms" in tr))
+                or ("graph_setup" in tr) != (graph and i == 0)
+                or not math.isclose(epoch["total_J"], tr["energy_J"] + val["energy_J"])):
+            raise ValueError("invalid policy counters or epoch energy")
+        timings.append((tr["seconds"], tr["active_seconds"], tr["energy_J"]))
         updates += n
-        peak = max(peak, _positive(tr["peak_reserved_MiB"]))
-        joules += _positive(tr["energy_J"])
-        active += _positive(tr["active_seconds"])
+        peak = max(peak, tr["peak_reserved_MiB"])
+        joules += tr["energy_J"]
+        active += tr["active_seconds"]
+        wall += tr["seconds"]
     setup = rows[0]["train"].get("graph_setup")
     setup_time = _positive(setup["seconds"]) if graph else 0
     setup_j = _positive(setup["energy_J"]) if graph else 0
     capture = _positive(setup["peak_reserved_MiB"]) if graph else 0
-    # Compute the total per run before reducing, so energy and startup
-    # from different launches cannot be combined into a synthetic sample.
-    return (signature, (joules * steps / updates + setup_j,
-                        active * steps / updates + setup_time, peak, capture))
+    # Add startup to each independent launch before taking medians or maxima.
+    estimates = (_positive(joules * steps / updates + setup_j),
+                 _positive(active * steps / updates + setup_time),
+                 _positive(wall * steps / updates + setup_time), peak, capture)
+    return signature, tuple(timings), estimates
 
 
-def plan_training_energy(reports, *, expected_steps, max_slowdown=.03,
-                         train_budget_mib=None, setup_budget_mib=None):
-    """Choose packed SGD execution from repeated benchmark_training_energy reports.
+def _measurements(reports, workload, steps):
+    if workload is not None and (not isinstance(workload, dict) or not workload
+                                 or workload.keys() - set(_SETTINGS + _ARCH)):
+        raise ValueError("match a nonempty subset of benchmark workload fields")
+    samples = {k: [] for k in _POLICIES}
+    seen = set()
+    settings = reference = None
+    for report in reports:
+        config = _settings(report)
+        if workload and any(type(config.get(k)) is not type(v) or config[k] != v
+                            for k, v in workload.items()):
+            continue
+        if settings is not None and config != settings:
+            changed = sorted(k for k in config.keys() | settings.keys()
+                             if config.get(k) != settings.get(k))
+            raise ValueError(f"ambiguous workload, refine match on {changed}")
+        settings = config
+        results = report["results"]
+        if not results or not isinstance(results, dict) or results.keys() - samples.keys():
+            raise ValueError("provide only saved, replay and graph_sgd measurements")
+        if "methods" in report and (not isinstance(report["methods"], list)
+                or sorted(report["methods"]) != sorted(results)):
+            raise ValueError("recorded methods do not match measurements")
+        for name, rows in results.items():
+            signature, timings, estimates = _sample(config, name, rows, steps)
+            if reference is not None and reference != signature:
+                raise ValueError("unmatched input streams")
+            reference = signature
+            # Detect copied measurements even if the file or metadata changed.
+            if (name, timings) in seen:
+                raise ValueError(f"duplicate {name} measurement")
+            seen.add((name, timings))
+            samples[name].append(estimates)
+    if settings is None:
+        raise ValueError("no matching workload")
+    samples = {k: v for k, v in samples.items() if v}
+    count = len(samples.get("saved", ()))
+    if len(samples) < 2 or count < 2 or any(len(v) != count for v in samples.values()):
+        raise ValueError("need saved and at least one alternative with equal trials, >=2 each")
+    return settings, samples, count
 
-    Pass at least two matched independent measurements of both saved and
-    graph_sgd. Use the same build, checkpoint, physical GPU and power settings.
-    Only full-batch FP32 steps are modeled. Energy includes duty-cycle waits,
-    active time excludes them, and each projection pays for one cold setup.
-    Budgets constrain measured PyTorch reservations, not total device memory.
-    Apply the returned options to Trainer with the same model and workload.
+
+def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown=.03,
+                         train_budget_mib=None, setup_budget_mib=None,
+                         energy_budget_j=None, active_budget_s=None, wall_budget_s=None):
+    """Choose packed SGD execution for one measured FP32 CIFAR workload.
+
+    Match exact report fields, e.g. workload={"model": "sew_resnet18", "batch": 64}.
+    Never interpolate. Supply independent reports from the same build, GPU and
+    power settings, with >=2 trials each for saved and replay and/or graph_sgd.
+    Compare full training batches only. Include one cold setup per projection.
+    Gross board energy and wall time include pacing; active time omits waits.
+    Validation is checked for matching inputs but excluded from the estimates.
+
+    Absolute budgets use the largest observed projection per policy, not a
+    guarantee for future runs. Memory is PyTorch reserved MiB. Among feasible
+    policies near the best median active time, minimize median joules. Apply
+    options to a Trainer configured for the same measured_workload.
     """
-    if type(expected_steps) is not int or expected_steps <= 0:
-        raise ValueError("expected_steps must be a positive integer")
+    _count(expected_steps)
     _positive(max_slowdown, zero=True)
-    for budget in (train_budget_mib, setup_budget_mib):
+    limits = dict(energy_J=energy_budget_j, active_seconds=active_budget_s,
+                  wall_seconds=wall_budget_s, train_mib=train_budget_mib, setup_mib=setup_budget_mib)
+    for budget in limits.values():
         if budget is not None:
             _positive(budget)
-    samples = {"saved": [], "graph_sgd": []}
-    reference = None
-    for report in reports:
-        if not report.get("source_sha256") or not report.get("cifar_loader"):
-            raise ValueError("requires a new report with checkpoint digest and CIFAR loader")
-        if not report["results"] or not report["results"].keys() <= samples.keys():
-            raise ValueError("provide only saved and graph_sgd measurements")
-        settings = {k: report[k] for k in (
-            "dataset", "model", "source_epoch", "device_index", "duty", "epochs",
-            "train_batches", "eval_batches", "lr", "seed", "validation_seed",
-            "batch", "steps", "bn_mode", "add_backend", "momentum", "weight_decay",
-            "encoding", "gpu", "torch", "dtype", "tf32", "cifar_loader", "workers", "protocol")}
-        settings["source_sha256"] = _fingerprint(report.get("source_sha256"))
-        for name in report["results"]:
-            signature, row = _sample(report, name, expected_steps)
-            key = settings, signature
-            if reference is not None and reference != key:
-                raise ValueError("unmatched workload, pacing or input stream")
-            reference = key
-            samples[name].append(row)
-    count = len(samples["saved"])
-    if count < 2 or len(samples["graph_sgd"]) != count:
-        raise ValueError("need equally many trials per policy, at least two each")
+    try:
+        settings, samples, count = _measurements(reports, workload, expected_steps)
+    except (KeyError, TypeError, OverflowError) as exc:
+        raise ValueError(f"incomplete or invalid benchmark reports: {exc}") from exc
 
-    predictions = {}
+    predictions, eligible = {}, []
     for name, rows in samples.items():
-        energy, seconds, train, setup = zip(*rows)
-        predictions[name] = dict(energy_J=median(energy), active_seconds=median(seconds),
-                                 range_J=[min(energy), max(energy)], train_mib=max(train),
-                                 setup_mib=max(setup))
-    eligible = [k for k, v in predictions.items()
-                if (train_budget_mib is None or v["train_mib"] <= train_budget_mib)
-                and (setup_budget_mib is None or v["setup_mib"] <= setup_budget_mib)]
+        energy, active, wall, train, setup = zip(*rows)
+        maxima = dict(energy_J=max(energy), active_seconds=max(active), wall_seconds=max(wall),
+                      train_mib=max(train), setup_mib=max(setup))
+        exceeded = [k for k, v in limits.items() if v is not None and maxima[k] > v]
+        predictions[name] = dict(energy_J=median(energy), active_seconds=median(active),
+                                 wall_seconds=median(wall), range_J=[min(energy), max(energy)],
+                                 train_mib=max(train), setup_mib=max(setup),
+                                 maxima=maxima, exceeded=exceeded)
+        if not exceeded:
+            eligible.append(name)
     if not eligible:
-        raise ValueError("no measured policy fits both reservation budgets")
+        violations = {k: p["exceeded"] for k, p in predictions.items()}
+        raise ValueError(f"no measured policy fits budgets: {violations}")
     fastest = min(predictions[k]["active_seconds"] for k in eligible)
     close = [k for k in eligible if predictions[k]["active_seconds"] <= fastest * (1 + max_slowdown)]
     best = min(close, key=lambda k: (predictions[k]["energy_J"], predictions[k]["active_seconds"]))
     graph = best == "graph_sgd"
     return dict(chosen=best, trials=count, expected_steps=expected_steps, candidates=predictions,
-                measured_workload=settings, max_slowdown=max_slowdown,
+                measured_workload=settings, max_slowdown=max_slowdown, budgets=limits,
                 options=dict(graph_policy="sgd" if graph else "eager", compact_pool=graph,
-                             memory_efficient=False, cifar_loader=settings["cifar_loader"]))
+                             memory_efficient=best == "replay", cifar_loader=settings["cifar_loader"]))

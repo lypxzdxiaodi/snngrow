@@ -22,6 +22,41 @@ def _supports(weight, geometry, terms):
                     batch * weight.size(0) * math.prod(out)) <= 2147483647)
 
 
+class _ProjectionGradient(torch.autograd.Function):
+    """One gradient accumulator for the two consumers of the same ADD tuple."""
+
+    @staticmethod
+    def forward(ctx, *edges):
+        # The carrier has no forward values. Alias one existing edge instead
+        # of materializing the sum or allocating a full floating-point map.
+        return edges[0]
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, dx):
+        return (dx,) * len(ctx.needs_input_grad)
+
+
+class _ProjectionTerms(tuple):
+    """Keep the original payloads. Only fused consumers use the shared edge."""
+
+
+def _projection_terms(terms):
+    # A and B each see the very same sum. Every live term needs A' + B'.
+    # Keep per-use accumulation order when a carrier appears twice.
+    if (not torch.is_grad_enabled() or not 2 <= len(terms) <= 8
+            or not terms[0]._data.is_cuda
+            or (hasattr(torch, "compiler") and torch.compiler.is_compiling())):
+        return terms
+    edges = tuple(x._carrier for x in terms if x.requires_grad)
+    if (len(edges) < 2 or len({id(e) for e in edges}) != len(edges)
+            or any(e.dtype != torch.float32 for e in edges)):
+        return terms
+    result = _ProjectionTerms(terms)
+    result.gradient = _ProjectionGradient.apply(*edges)
+    return result
+
+
 class _Terms(torch.autograd.Function):
     @staticmethod
     def forward(ctx, weight, physical, logical, geometry, mode, *edges):
@@ -84,8 +119,9 @@ def sum_current(terms, conv, mode):
         route = mode if mode in ("counted", "ordered") else True
         # Preserve the exact choice across activation replay, even if the
         # caller changes the schedule in between forward and backward.
-        return _Terms.apply(conv.weight, physical, first.shape, geometry, mode,
-                            *(x._carrier for x in terms)), route
+        edges = ((terms.gradient,) if isinstance(terms, _ProjectionTerms)
+                 else tuple(x._carrier for x in terms))
+        return _Terms.apply(conv.weight, physical, first.shape, geometry, mode, *edges), route
     if mode == "fused" and len(terms) > 1:
         raise RuntimeError("unsupported packed ADD fusion geometry or missing CUDA kernels")
     y = conv(first)

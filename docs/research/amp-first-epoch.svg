@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-labelledby="title desc">
+<title id="title">The first epoch from random initialization</title><desc id="desc">Seed 2026 · 45,000 training images · 5,000 validation images · T=4, N=64 · 704 updates</desc>
+<rect width="1100" height="480" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">The first epoch from random initialization</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">Seed 2026 · 45,000 training images · 5,000 validation images · T=4, N=64 · 704 updates</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Precision</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Train loss</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Validation loss</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Validation top-1 (%)</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-10 · SEW-ResNet18 ADD · IF</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Epoch 1 of 100</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">FP16</text>
+<rect x="267" y="182" width="70.60" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.846</text>
+<rect x="531" y="182" width="62.45" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.589</text>
+<rect x="803" y="182" width="165.96" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">41.50</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">BF16</text>
+<rect x="267" y="222" width="70.36" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.840</text>
+<rect x="531" y="222" width="59.86" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.523</text>
+<rect x="803" y="222" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">44.26</text>
+<rect x="28" y="264" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="289" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-100 · Spiking ResNet18 · PLIF</text>
+<text x="1052" y="289" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Epoch 1 of 100</text>
+<rect x="28" y="305" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="330" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">FP16</text>
+<rect x="267" y="316" width="171.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4.471</text>
+<rect x="531" y="316" width="179.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4.553</text>
+<rect x="803" y="316" width="11.04" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2.76</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">BF16</text>
+<rect x="267" y="356" width="169.19" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4.424</text>
+<rect x="531" y="356" width="168.73" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4.292</text>
+<rect x="803" y="356" width="16.16" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4.04</text>
+<text x="35" y="416" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">FP16 starts with loss scale 128 and overflow detection. Both runs use deterministic cuDNN and fresh SGD.</text>
+<text x="35" y="441" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">One seed at epoch 1. Final convergence and test accuracy are pending. Scales differ by column.</text>
+</g></svg>

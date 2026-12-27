@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Paced FP32 forward board energy with prepared operands on one NVIDIA GPU.
+"""Paced FP32 forward or dWeight board energy with prepared operands on one NVIDIA GPU.
 
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --output energy.json
 Use --device-index for the physical NVML index. The script verifies CUDA's UUID.
@@ -134,23 +134,34 @@ def case(board, n, terms, args, baseline=None):
     stats_input = overlap_stats(x, terms)
     weight = torch.randn(64 * stride, 64, 3, 3, device="cuda") / 24
     params = packed, weight, shape, (stride, stride), (1, 1), (1, 1), 1
+    if args.dw:
+        # Normalise dY by reduction length so FP32 reference error has
+        # comparable scale across batches. Input counts stay integer.
+        grad = torch.randn_like(x) / math.sqrt(n * 32 * 32)
+
     def current(module):
+        if args.dw:
+            return module.packed_terms_dw_cuda(packed, grad, shape, (3, 3), *params[3:])
         if terms == 1:
             return module.packed_conv2d_cuda(packed[0], *params[1:])
         return module.packed_ordered_cuda(*params)
 
     ordered, a = capture(lambda: current(ext))
-    dense, b = capture(lambda: torch.nn.functional.conv2d(x, weight, stride=stride, padding=1))
+    if args.dw:
+        dense, b = capture(lambda: torch.nn.grad.conv2d_weight(x, weight.shape, grad, padding=1))
+    else:
+        dense, b = capture(lambda: torch.nn.functional.conv2d(x, weight, stride=stride, padding=1))
     torch.testing.assert_close(a, b, atol=2e-4, rtol=2e-4)
-    if terms > 1:
+    if terms > 1 and not args.dw:
         assert torch.equal(a.view(torch.int32), ext.packed_terms_cuda(*params).view(torch.int32))
-    names = ("ordered", "dense")
+    key_main = "packed_dw" if args.dw else "ordered"
+    names = (key_main, "dense")
     graphs = dict(zip(names, (ordered, dense)))
     if baseline is not None:
         prior, prev = capture(lambda: current(baseline))
         torch.testing.assert_close(a.view(torch.int32), prev.view(torch.int32), rtol=0, atol=0)
         graphs["prior"] = prior
-        names = ("ordered", "dense", "prior")
+        names = (*names, "prior")
     if args.include_merge and terms > 1:
         def merge_conv():
             combined = dense_terms[0] + dense_terms[1]
@@ -205,12 +216,12 @@ def case(board, n, terms, args, baseline=None):
             print(name, pair[name], board.peak, flush=True)
         trials.append(pair)
     med = {k: round(median(r[k]["mJ_per_call"] for r in trials), 5) for k in names}
-    saving = round(100 * (1 - med["ordered"] / med["dense"]), 2)
+    saving = round(100 * (1 - med[key_main] / med["dense"]), 2)
     print(n, terms, med, saving, board.peak, flush=True)
     stats = {name: summary([r[name] for r in trials]) for name in names}
-    factors = {name: ratio(stats["ordered"], stats[name]) for name in names if name != "ordered"}
+    factors = {name: ratio(stats[key_main], stats[name]) for name in names if name != key_main}
     return dict(batch=n, terms=terms, input_stats=stats_input, median_mJ_per_call=med, summary=stats,
-                ordered_over=factors,
+                **{key_main + "_over": factors},
                 reduction_percent=saving, trials=trials)
 
 
@@ -233,7 +244,11 @@ def main(argv=None):
                         help="time prepared two-stream masks with and without construction")
     parser.add_argument("--baseline", type=Path,
                         help="trusted ABI-compatible prior CUDA extension for paired replay")
+    parser.add_argument("--dw", action="store_true",
+                        help="time packed dWeight and torch.nn.grad.conv2d_weight with --streams 2")
     args = parser.parse_args(argv)
+    if args.dw and (args.streams != [2] or args.include_merge or args.pair or args.indexed):
+        parser.error("--dw requires --streams 2 without --include-merge, --pair or --indexed")
     if len(set(args.streams)) != len(args.streams):
         parser.error("duplicate stream count")
     if not 0 <= args.rate <= 1 or not .05 <= args.duty <= .5 or min(args.batches) <= 0:
@@ -260,7 +275,9 @@ def main(argv=None):
                     min_seconds=args.seconds, pairs=args.pairs,
                     static_graphics_bytes=board.gfx[1],
                     counter="nvmlDeviceGetTotalEnergyConsumption",
-                    scope="paced, gross GPU board, prepared forward, no idle subtraction",
+                    operation="dWeight" if args.dw else "forward",
+                    scope=("paced, gross GPU board, prepared dWeight, no idle subtraction" if args.dw else
+                           "paced, gross GPU board, prepared forward, no idle subtraction"),
                     results=[])
         for n in args.batches:
             for terms in args.streams:

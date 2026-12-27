@@ -13,7 +13,7 @@ from .packed import PackedSpikes
 from .pool import PackedMaxPool2d
 from .reduce import PackedGlobalAvgPool2d, _readout
 from .temporal import packed_temporal
-from .terms import sum_current
+from .terms import _projection_terms, sum_current
 from .schedule import (apply_schedule, calibrate, clear_schedule, restore_schedule,
                        validate_options)
 
@@ -88,6 +88,16 @@ class _IdentityInput(PackedConvBNNeuron):
         return self._finish(x, self.conv(x), identity=identity)
 
 
+def _plain_projection(*modules):
+    if any(getattr(nn.modules.module, key, None) for key in (
+            "_global_forward_hooks", "_global_forward_pre_hooks",
+            "_global_backward_hooks", "_global_backward_pre_hooks")):
+        return False
+    return not any(m._forward_pre_hooks or m._forward_hooks or m._backward_hooks
+                   or getattr(m, "_backward_pre_hooks", None) or "forward" in vars(m)
+                   for m in modules)
+
+
 class PackedBasicBlock(nn.Module):
     """Two bias-free 3x3 convolutions with a Spiking or SEW shortcut.
 
@@ -144,6 +154,13 @@ class PackedBasicBlock(nn.Module):
             first = _sequence(x[0], self.in_channels)
             if any(t.shape != first.shape or t.device != first.device for t in x[1:]):
                 raise ValueError("packed ADD terms must match in shape and device")
+            # Expose the original plain tuple to hooks, overrides and tracing.
+            if (type(x) is tuple and type(self.first) is _SumInput
+                    and type(self.downsample) is _SumInput and self.backend != "reference"
+                    and self.first.add_backend != "separate" and self.downsample.add_backend != "separate"
+                    and not (hasattr(torch, "compiler") and torch.compiler.is_compiling())
+                    and _plain_projection(self.first, self.downsample)):
+                x = _projection_terms(x)
         else:
             x = _sequence(x, self.in_channels)
         hidden, _ = self.first(x)

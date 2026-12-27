@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" width="1100" height="800" role="img" aria-labelledby="title desc">
+<title id="title">Throughput, energy and training memory on matched inputs</title><desc id="desc">RTX 3090 · T=4 · FP32 · medians of three launches · 48 training steps and 8 validation batches each</desc>
+<rect width="1100" height="800" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Throughput, energy and training memory on matched inputs</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090 · T=4 · FP32 · medians of three launches · 48 training steps and 8 validation batches each</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Backend</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Active train (img/s)</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Training (mJ/image)</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Peak reserved (MiB)</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-10 · SEW-ResNet18 ADD · IF</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">N=64</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="182" width="126.58" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">786</text>
+<rect x="531" y="182" width="117.47" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">620.1</text>
+<rect x="803" y="182" width="154.30" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3290</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="222" width="125.39" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">778</text>
+<rect x="531" y="222" width="123.41" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">651.4</text>
+<rect x="803" y="222" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3774</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="262" width="165.85" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1030</text>
+<rect x="531" y="262" width="105.19" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">555.2</text>
+<rect x="803" y="262" width="143.23" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3054</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow eager</text>
+<rect x="267" y="302" width="171.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1061</text>
+<rect x="531" y="302" width="104.83" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">553.4</text>
+<rect x="803" y="302" width="90.42" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1928</text>
+<rect x="28" y="331" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="356" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow replay</text>
+<rect x="267" y="342" width="128.14" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">795</text>
+<rect x="531" y="342" width="112.48" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">593.7</text>
+<rect x="803" y="342" width="40.80" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">870</text>
+<rect x="28" y="371" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="396" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow graph + SGD</text>
+<rect x="267" y="382" width="166.28" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="396" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1032</text>
+<rect x="531" y="382" width="107.28" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="396" font-weight="630" font-size="18" fill="#173148" text-anchor="end">566.3</text>
+<rect x="803" y="382" width="54.78" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="396" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1168</text>
+<rect x="28" y="424" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="449" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-100 · Spiking ResNet18 · PLIF</text>
+<text x="1052" y="449" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">N=32</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="476" width="109.29" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">678</text>
+<rect x="531" y="476" width="160.17" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">845.5</text>
+<rect x="803" y="476" width="86.67" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1848</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="516" width="98.22" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">610</text>
+<rect x="531" y="516" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">944.9</text>
+<rect x="803" y="516" width="97.83" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2086</text>
+<rect x="28" y="545" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="570" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="556" width="129.74" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">805</text>
+<rect x="531" y="556" width="116.80" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">616.5</text>
+<rect x="803" y="556" width="91.74" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1956</text>
+<rect x="28" y="585" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="610" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow eager</text>
+<rect x="267" y="596" width="155.69" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">966</text>
+<rect x="531" y="596" width="109.73" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">579.2</text>
+<rect x="803" y="596" width="57.41" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1224</text>
+<rect x="28" y="625" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="650" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow replay</text>
+<rect x="267" y="636" width="132.80" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="650" font-weight="630" font-size="18" fill="#173148" text-anchor="end">824</text>
+<rect x="531" y="636" width="103.98" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="650" font-weight="630" font-size="18" fill="#173148" text-anchor="end">548.9</text>
+<rect x="803" y="636" width="25.70" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="650" font-weight="630" font-size="18" fill="#173148" text-anchor="end">548</text>
+<rect x="28" y="665" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="690" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">SNNGrow graph + SGD</text>
+<rect x="267" y="676" width="159.54" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="690" font-weight="630" font-size="18" fill="#173148" text-anchor="end">990</text>
+<rect x="531" y="676" width="101.28" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="690" font-weight="630" font-size="18" fill="#173148" text-anchor="end">534.6</text>
+<rect x="803" y="676" width="33.39" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="690" font-weight="630" font-size="18" fill="#173148" text-anchor="end">712</text>
+<text x="35" y="736" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Active throughput excludes pacing. Energy includes 40% duty pacing. Both exclude validation and graph setup.</text>
+<text x="35" y="761" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Peak PyTorch reservations include caches and graph pools. External CuPy allocations are excluded.</text>
+</g></svg>

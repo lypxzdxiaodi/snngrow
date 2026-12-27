@@ -1,31 +1,58 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Select a Trainer policy from matched saved and graph_sgd energy probes."""
+"""Select a packed Trainer policy from saved, replay and graph_sgd probes."""
 import argparse
 import json
 from pathlib import Path
 
 from snngrow.training import plan_training_energy
-from .summarize_training_energy import summarize
+
+
+def _match(items, reports):
+    filters = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep or not key or not value or key in filters:
+            raise ValueError("use --match FIELD=VALUE once per field")
+        # Use the recorded type so hashes, GPU names and versions stay strings.
+        field = next((r[key] for r in reports if key in r), None)
+        if type(field) in (int, float):
+            value = type(field)(value)
+        elif isinstance(field, bool):
+            if value.lower() not in ("true", "false"):
+                raise ValueError(f"expected true or false for {key}")
+            value = value.lower() == "true"
+        filters[key] = value
+    return filters or None
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
     parser.add_argument("--expected-steps", type=int, required=True)
+    parser.add_argument("--match", action="append", default=[], metavar="FIELD=VALUE",
+                        help="exact report field, repeat to narrow e.g. --match batch=64")
     parser.add_argument("--max-slowdown", type=float, default=.03)
     parser.add_argument("--train-budget-mib", type=float)
     parser.add_argument("--setup-budget-mib", type=float)
+    parser.add_argument("--energy-budget-j", type=float, help="largest projected gross joules")
+    parser.add_argument("--active-budget-s", type=float, help="largest projected active seconds")
+    parser.add_argument("--wall-budget-s", type=float, help="largest projected paced seconds")
     parser.add_argument("--output", type=Path)
     opts = parser.parse_args(argv)
     if len({p.resolve() for p in opts.reports}) != len(opts.reports):
         parser.error("provide independent runs, not repeated filenames")
-    reports = [json.loads(p.read_text(encoding="utf-8")) for p in opts.reports]
-    for report in reports:
-        summarize([report])
-    choice = plan_training_energy(reports, expected_steps=opts.expected_steps,
-                                  max_slowdown=opts.max_slowdown,
-                                  train_budget_mib=opts.train_budget_mib,
-                                  setup_budget_mib=opts.setup_budget_mib)
+    try:
+        reports = [json.loads(p.read_text(encoding="utf-8")) for p in opts.reports]
+        choice = plan_training_energy(reports, expected_steps=opts.expected_steps,
+                                      workload=_match(opts.match, reports),
+                                      max_slowdown=opts.max_slowdown,
+                                      train_budget_mib=opts.train_budget_mib,
+                                      setup_budget_mib=opts.setup_budget_mib,
+                                      energy_budget_j=opts.energy_budget_j,
+                                      active_budget_s=opts.active_budget_s,
+                                      wall_budget_s=opts.wall_budget_s)
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
+        parser.error(str(error))
     text = json.dumps(choice, indent=2, allow_nan=False)
     if opts.output is not None:
         with opts.output.open("x", encoding="utf-8") as f:

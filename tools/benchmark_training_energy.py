@@ -264,6 +264,7 @@ def main(argv=None):
             or cupy.cuda.get_current_stream().ptr != torch.cuda.current_stream().cuda_stream):
         raise RuntimeError("use a shared default stream")
     result = dict(dataset=cfg.dataset, model=cfg.model, source_epoch=state["epoch"],
+                  profile=cfg.profile, neuron=cfg.neuron, cnf=cfg.cnf, val_size=cfg.val_size,
                   source_sha256=digest.hexdigest(), workers=cfg.workers,
                   **vars(opts), limited=bool(opts.train_batches or opts.eval_batches),
                   seed=cfg.seed, validation_seed=cfg.validation_seed, batch=cfg.batch_size,

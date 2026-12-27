@@ -43,7 +43,7 @@ _CONFIG = ("dataset", "fake", "model", "profile", "neuron", "cnf", "steps", "bn_
            "seed", "validation_seed", "workers", "device", "memory_efficient", "add_backend",
            "calibrate", "memory_budget_mib", "max_train_batches", "max_eval_batches", "val_size",
            "training_graph", "deterministic_cudnn", "graph_policy", "compact_pool", "numeric_policy",
-           "fp32_readout", "cifar_loader")
+           "fp32_readout", "cifar_loader", "amp_scale")
 
 
 def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
@@ -80,6 +80,8 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
                    "spikes fixed independently of the training seed (defaults to --seed)")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     p.add_argument("--amp", choices=("off", "fp16", "bf16"), default="off")
+    p.add_argument("--amp-scale", type=int, help="FP16 initial scale without periodic growth. "
+                   "Overflow checks and backoff remain enabled.")
     p.add_argument("--compact-pool", action=argparse.BooleanOptionalAction, default=False,
                    help="measure graph pool sizes during capture to reduce resident memory")
     p.add_argument("--reprofile-execution", action="store_true",
@@ -180,6 +182,8 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
         if a.encoding != saved["config"].get("encoding", "rate"):
             p.error("checkpoint mismatch for --encoding")
         if not a.eval_only:
+            if a.amp_scale != saved["config"].get("amp_scale"):
+                p.error("checkpoint mismatch for --amp-scale")
             if a.fp32_readout != saved["config"].get("fp32_readout", False):
                 p.error("checkpoint mismatch for --fp32-readout")
             fixed += ("lr", "momentum", "weight_decay", "batch_size", "amp", "device")
@@ -197,6 +201,10 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     if not all(math.isfinite(v) for v in (a.lr, a.momentum, a.weight_decay)) or (
             a.lr <= 0 or a.weight_decay < 0 or a.momentum < 0):
         p.error("SGD requires finite positive lr and nonnegative momentum and weight decay")
+    if a.amp_scale is not None and not a.eval_only:
+        if (a.amp != "fp16" or type(a.amp_scale) is not int or not 1 <= a.amp_scale <= 65536
+                or a.amp_scale & (a.amp_scale - 1)):
+            p.error("--amp-scale requires fp16 and a power of two in [1, 65536]")
     if a.device == "cpu" and a.amp != "off":
         p.error("AMP requires --device cuda")
     if a.device == "cpu" and a.calibrate and not a.eval_only:
@@ -584,7 +592,12 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
 
     optimizer.register_step_post_hook(count_update)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=a.epochs)
-    scaler = torch.amp.GradScaler("cuda", enabled=a.amp == "fp16")
+    # Keep the standard dynamic scaler unless a controlled comparison
+    # explicitly requests a stable starting scale. Retain inf detection,
+    # skipped updates and backoff, even after a checkpoint restart.
+    options = (dict(init_scale=float(a.amp_scale), growth_interval=2**31 - 1)
+               if a.amp_scale is not None else {})
+    scaler = torch.amp.GradScaler("cuda", enabled=a.amp == "fp16", **options)
     calibration = execution = pool_plan = None
     if saved is not None:
         optimizer.load_state_dict(saved["optimizer"])
@@ -643,6 +656,8 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
                     model.zero_grad(set_to_none=True)
                 training_graph.graph = None
         updates += scores["captured_optimizer_steps"]
+        if scaler.is_enabled():
+            scores["loss_scale"] = scaler.get_scale()
         scores["optimizer_steps"] = updates
         scores["skipped_steps"] = scores["batches"] - updates
         val = evaluate()
