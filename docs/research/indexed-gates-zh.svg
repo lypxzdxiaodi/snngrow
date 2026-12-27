@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 720" width="1100" height="720" role="img" aria-labelledby="title desc">
+<title id="title">分块计数索引适合复用，但不保证降低能耗</title><desc id="desc">RTX 3090 · 128 帧 · 64 → 64 通道 · 32×32 · 3×3 · FP32 · 四轮中位数</desc>
+<rect width="1100" height="720" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">分块计数索引适合复用，但不保证降低能耗</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090 · 128 帧 · 64 → 64 通道 · 32×32 · 3×3 · FP32 · 四轮中位数</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">输入与路径</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">活跃时间（微秒）</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">整卡能耗（mJ/次）</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">窗口均功率（W）</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">80% 发放 · 独立输入</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">约 64% 的位置同时发放</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">cuDNN · 已求和</text>
+<rect x="267" y="182" width="77.23" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">327.5</text>
+<rect x="531" y="182" width="101.68" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">209.5</text>
+<rect x="803" y="182" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">225.7</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原始双路</text>
+<rect x="267" y="222" width="165.85" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">703.3</text>
+<rect x="531" y="222" width="177.39" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">365.6</text>
+<rect x="803" y="222" width="144.06" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">183.7</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">三进制直读</text>
+<rect x="267" y="262" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">725.2</text>
+<rect x="531" y="262" width="179.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">368.9</text>
+<rect x="803" y="262" width="141.27" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">180.2</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">复用分块索引</text>
+<rect x="267" y="302" width="167.06" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">708.5</text>
+<rect x="531" y="302" width="178.67" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">368.2</text>
+<rect x="803" y="302" width="144.12" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">183.8</text>
+<rect x="28" y="331" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="356" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">建索引 + 卷积</text>
+<rect x="267" y="342" width="168.56" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">714.8</text>
+<rect x="531" y="342" width="173.03" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">356.6</text>
+<rect x="803" y="342" width="138.22" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">176.3</text>
+<rect x="28" y="384" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="409" font-weight="690" font-size="18" fill="#173148" text-anchor="start">80% 发放 · 两路完全相同</text>
+<text x="1052" y="409" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">约 80% 的位置同时发放</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">cuDNN · 已求和</text>
+<rect x="267" y="436" width="77.19" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">327.3</text>
+<rect x="531" y="436" width="92.24" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">190.1</text>
+<rect x="803" y="436" width="160.51" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">204.7</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原始双路</text>
+<rect x="267" y="476" width="159.60" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">676.8</text>
+<rect x="531" y="476" width="177.41" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">365.6</text>
+<rect x="803" y="476" width="149.42" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">190.6</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">三进制直读</text>
+<rect x="267" y="516" width="162.72" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">690.0</text>
+<rect x="531" y="516" width="164.79" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">339.6</text>
+<rect x="803" y="516" width="136.24" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">173.8</text>
+<rect x="28" y="545" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="570" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">复用分块索引</text>
+<rect x="267" y="556" width="159.39" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">675.9</text>
+<rect x="531" y="556" width="166.21" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">342.5</text>
+<rect x="803" y="556" width="140.22" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">178.8</text>
+<rect x="28" y="585" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="610" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">建索引 + 卷积</text>
+<rect x="267" y="596" width="161.00" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">682.7</text>
+<rect x="531" y="596" width="164.93" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">339.9</text>
+<rect x="803" y="596" width="137.66" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">175.6</text>
+<text x="35" y="656" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">仅末行计入从两路原始脉冲构建索引的时间。每 32 个通道和 4 行输出复用重合标记。</text>
+<text x="35" y="681" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">CUDA Graph 目标占空比 36%。NVML 包含等待能耗。原始双路与复用索引的整卡能耗范围重叠。</text>
+</g></svg>

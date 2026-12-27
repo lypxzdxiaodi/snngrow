@@ -43,7 +43,7 @@ _CONFIG = ("dataset", "fake", "model", "profile", "neuron", "cnf", "steps", "bn_
            "seed", "validation_seed", "workers", "device", "memory_efficient", "add_backend",
            "calibrate", "memory_budget_mib", "max_train_batches", "max_eval_batches", "val_size",
            "training_graph", "deterministic_cudnn", "graph_policy", "compact_pool", "numeric_policy",
-           "fp32_readout")
+           "fp32_readout", "cifar_loader")
 
 
 def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
@@ -70,6 +70,8 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     p.add_argument("--stop-after", type=int, help="pause after this many epochs in this invocation")
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--workers", type=int, default=0)
+    p.add_argument("--cifar-loader", choices=("batch", "torchvision"), default="batch",
+                   help="batch byte collation or per-image torchvision transforms")
     p.add_argument("--lr", type=float, default=.1)
     p.add_argument("--weight-decay", type=float, default=5e-4)
     p.add_argument("--momentum", type=float, default=.9)
@@ -259,6 +261,7 @@ def _loader(a, train, generator):
     augment = [transforms.RandomCrop(32, padding=4), transforms.RandomHorizontalFlip()] if train else []
     transform = transforms.Compose([*augment, transforms.ToTensor()])
     source_train = train or (a.val_size > 0 and not a.test)
+    collate = None
     if a.fake:
         ds = datasets.FakeData(size=64 if source_train else 32, image_size=(3, 32, 32),
                                num_classes=10 if a.dataset == "cifar10" else 100,
@@ -266,12 +269,16 @@ def _loader(a, train, generator):
     else:
         cls = datasets.CIFAR10 if a.dataset == "cifar10" else datasets.CIFAR100
         ds = cls(root=str(a.data), train=source_train, transform=transform, download=a.download)
+        if (getattr(a, "cifar_loader", "batch") == "batch"
+                and isinstance(getattr(ds, "data", None), np.ndarray)):
+            from ._cifar_batch import CIFARCollate, CIFARRows
+            ds, collate = CIFARRows(ds), CIFARCollate(train)
     if source_train and a.val_size:
         order = torch.randperm(len(ds), generator=torch.Generator().manual_seed(a.validation_seed + 5))
         ds = Subset(ds, (order[a.val_size:] if train else order[:a.val_size]).tolist())
     # Workers are recreated and seeded from the saved generator at each epoch.
     return DataLoader(ds, batch_size=a.batch_size, shuffle=train, generator=generator,
-                      num_workers=a.workers, pin_memory=a.device == "cuda")
+                      num_workers=a.workers, collate_fn=collate, pin_memory=a.device == "cuda")
 
 
 def _rng_state(a, shuffle, encoder):

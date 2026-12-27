@@ -121,10 +121,11 @@ __global__ void sequence(const float* x, const float* initial, const float* w,
 
 // One thread follows an entire neuron in reverse time. Accumulate channel
 // gradients in registers before reducing across batch and spatial positions.
+template <bool Pooled>
 __global__ void bptt(const float* voltage, const float* slope, const float* w,
                      const float* scale, const float* x, const float* ds, const float* dv,
                      Config p, float alpha, bool detach, float* dx, float* dp, float* dw,
-                     float* da, float* db) {
+                     float* da, float* db, int shift) {
     const int tid = threadIdx.x;
     const float k = w ? sigmoid(*w) : 0.f;
     float dk = 0.f;
@@ -138,7 +139,10 @@ __global__ void bptt(const float* voltage, const float* slope, const float* w,
             const float u = voltage[pos];
             float du = p.hard && u >= p.threshold ? 0.f : state_grad;
             if (ds || !detach) {
-                float g = ds ? ds[pos] : 0.f;
+                // Pooling broadcasts one upstream value across an entire
+                // channel. Read it directly instead of expanding the image.
+                const int64_t source = Pooled ? (pos >> shift) : pos;
+                float g = ds ? ds[source] : 0.f;
                 if (!detach) g += state_grad * (p.hard ? p.rest - u : -p.threshold);
                 const float s = sigmoid(alpha * (u - p.threshold));
                 du += g * (1.f - s) * s * alpha;
@@ -237,7 +241,23 @@ std::vector<at::Tensor> temporal_backward_cuda(
     const auto v = voltage.resolve_neg().contiguous();
     const auto s = operand(v, slope, v.sizes()), weight = operand(v, w, {});
     const auto a = operand(v, scale, {p.channels}), x = operand(v, current, v.sizes());
-    const auto spike_grad = operand(v, ds, v.sizes());
+    // The pooled gradient is a contiguous [T,N,C] tensor with zero
+    // spatial strides. Guard every stride before reading compact storage.
+    bool pooled = ds && ds->device() == v.device() && ds->layout() == at::kStrided &&
+                  ds->scalar_type() == at::kFloat && ds->sizes() == v.sizes() &&
+                  !ds->is_neg() && p.spatial > 1 && !(p.spatial & (p.spatial - 1));
+    int shift = 0;
+    if (pooled) {
+        for (int64_t d = 3; d < v.dim(); ++d)
+            if (v.size(d) > 1 && ds->stride(d) != 0) pooled = false;
+        int64_t stride = 1;
+        for (int d = 2; d >= 0; --d) {
+            if (v.size(d) > 1 && ds->stride(d) != stride) pooled = false;
+            stride *= v.size(d);
+        }
+        for (auto n = p.spatial; n > 1; n >>= 1) ++shift;
+    }
+    const auto spike_grad = pooled ? *ds : operand(v, ds, v.sizes());
     const auto state_grad = operand(v, dv, v.sizes().slice(1));
     const int grid = p.frame ? std::min<int64_t>((p.frame - 1) / threads + 1, 65535) : 0;
     auto dx = need_input ? at::empty_like(v) : at::empty({0}, v.options());
@@ -246,9 +266,10 @@ std::vector<at::Tensor> temporal_backward_cuda(
     auto da = at::empty({need_scale ? p.frame : 0}, v.options());
     auto db = at::empty({need_offset ? p.frame : 0}, v.options());
     if (grid) {
-        bptt<<<grid, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
+        const auto kernel = pooled ? bptt<true> : bptt<false>;
+        kernel<<<grid, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
             ptr(v), ptr(s), ptr(weight), ptr(a), ptr(x), ptr(spike_grad), ptr(state_grad),
-            p, float(alpha), detach_reset, ptr(dx), ptr(dp), ptr(dw), ptr(da), ptr(db));
+            p, float(alpha), detach_reset, ptr(dx), ptr(dp), ptr(dw), ptr(da), ptr(db), shift);
         C10_CUDA_KERNEL_LAUNCH_CHECK();
     }
     if (need_w) dw = grid == 1 ? dw.reshape({}) : dw.sum();

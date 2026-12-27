@@ -23,3 +23,9 @@ at::Tensor packed_ordered_cuda(
 // Cin % 32 == 0, Cout % 8 == 0. The output current is always FP32.
 at::Tensor packed_pair_conv2d_cuda(
     const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape);
+
+// Prepared two-plane compute layout with one stripe index per 32 channels.
+// Only consume the result of prepare_add_pair_cuda here.
+at::Tensor prepare_add_pair_cuda(const at::Tensor& a, const at::Tensor& b);
+at::Tensor prepared_pair_conv2d_cuda(
+    const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape);

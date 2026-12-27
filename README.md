@@ -19,7 +19,7 @@ The trainer supports custom packed networks, Spiking ResNet and SEW-ResNet. Mean
 
 FP32 inference shares checkpoints across backends. Memory counts peak PyTorch allocator growth above prepared inputs and weights. [RTX 4090 inference energy](#power) · [Measurement details](#results) · [Development log](#updates) · [Credits and citation](#cite)
 
-**Latest work**　[Direct count convolution](#transport) · [Local PLIF rounding](#readout) · [Fused pooling](#pooling) · [Graph setup](#capture)
+**Latest work**　[Training performance](#epoch) · [Energy policy](#capture) · [Pool gradients](#pooling) · [Count tiles](#transport) · [Multi-seed AMP](#readout)
 
 **Training results**　[Training graphs and energy](#epoch) · [Convolution and gradients](#partial) · [Spike transport](#transport) · [Mixed-precision gradients](#readout) · [Custom CUDA Graphs](#custom)
 
@@ -206,6 +206,48 @@ The curves show validation accuracy. The table reports test results at each run'
 
 <a id="epoch"></a>
 
+### What restored end-to-end training throughput?
+
+![Throughput, energy and memory for all five training paths before and after batch loading](docs/research/cifar-pipeline.svg)
+
+**Batching the CIFAR transforms lifted eager throughput from 972 to 1,044 images/s (+7.4%).** Training energy fell from 582.7 to 561.2 mJ/image (−3.7%). Graph SGD went from 954 to 1,013 images/s. All five backends used the same new loader. Eager was 33% faster than PyTorch and only 1.6% ahead of SpikingJelly CuPy, which still had the fastest backward pass.
+
+| Current build | Active img/s | Backward img/s | Train mJ/img | Reserved MiB | Train + val kJ | Val top-1 |
+|:--|--:|--:|--:|--:|--:|--:|
+| PyTorch | 782 | 1266 | 611.3 | 3290 | 5.208 | 77.64% |
+| SpikingJelly torch | 746 | 1188 | 651.4 | 3774 | 5.827 | 77.64% |
+| SpikingJelly CuPy | 1028 | 1882 | 567.8 | 3054 | 5.156 | 77.73% |
+| SNNGrow eager | 1044 | 1638 | 561.2 | 1960 | 4.722 | 77.64% |
+| SNNGrow graph + SGD | 1013 | — | 576.2 | 1152 | 4.862 | 77.44% |
+
+The gain came mainly from work outside the GPU step. Eager time per batch fell from 65.84 to 61.32 ms, while the sum of CUDA event times for forward, backward and SGD rose from 56.14 to 56.75 ms. In a separate test alternating the old and new native extensions on one fixed batch with deterministic cuDNN, logits on all 34 steps and the final model state matched exactly. Median step times after four warmups were 61.07 and 61.10 ms. The GPU step remains a bottleneck. Packed convolution still uses CUTLASS fragments and the existing cuBLAS path handles dense linear input gradients.
+
+<details>
+<summary>Loader behavior, timing boundaries and reproduction</summary>
+
+The default real CIFAR loader crops and flips raw byte arrays directly into the batch before converting to floating point. When indexing `loader.dataset` directly, expect uint8 images. To retain per-item transforms use `CIFARData(cifar_loader="torchvision")` or `--cifar-loader torchvision`. The first 64 batches matched for both datasets, training and validation, with zero and two workers. With zero workers, isolated training batch preparation fell from 5.13 to 0.95 ms on CIFAR-10 and from 5.06 to 0.92 ms on CIFAR-100.
+
+RTX 3090, CIFAR-10, SEW-ResNet18 ADD IF, T=4, batch 64, torch BN, ordered addition, FP32, TF32 off. Each process started fresh SGD from the same epoch-95 weights with seed 2026. Every method ran three times on both `cb119ae` and the current build. The 8,192 training and 1,024 validation inputs and labels matched by hash across all 30 launches. The table reports per-column medians. Validation is a subset and scores vary across repeated launches.
+
+Active time includes input checks, transfers, encoding, dense adaptation for controls and metrics. Gross NVML energy includes 40% duty pacing. Eager wall throughput including waits was 416 images/s. The table excludes warmup, phase cooldown and graph setup (421 ms and 83 J). PyTorch training reservations exclude external CuPy memory. Graph replay times the entire update together. Use separate output directories for each version and omit `--cifar-loader batch` on the previous build.
+
+```bash
+for method in saved graph_sgd torch sj_torch sj_cupy; do
+  for trial in a b c; do
+    CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 0 \
+      --resume runs/c10/best.pt --data ./data --batch-size 64 --bn-mode torch \
+      --add-backend ordered --epochs 1 --duty .40 --lr .001 --train-batches 128 \
+      --eval-batches 16 --methods "$method" --cifar-loader batch \
+      --output "$method-$trial.json"
+  done
+done
+```
+
+</details>
+
+<details>
+<summary>P11.16 readout fusion and training measurements</summary>
+
 ### How much does readout fusion change training cost?
 
 ![Throughput, energy per training image and memory reservations](docs/research/sew-training.svg)
@@ -242,7 +284,22 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 
 
 </details>
 
+</details>
+
 <a id="pooling"></a>
+
+### Can a neuron use the pooled gradient without copying it?
+
+![Neuron backward latency and allocation savings](docs/research/pool-bptt.svg)
+
+Yes. Global average pooling sends one gradient per time step, sample and channel. IF and PLIF backward can read it directly from a broadcast view. The kernel checks the layout and spatial area before using the compact address calculation. Other gradients keep the general path. Floating-point state, surrogate derivatives and decay reduction are unchanged.
+
+For 4×4 maps with 512 channels, IF backward fell from **46.1 to 27.0 µs** and PLIF from **56.9 to 38.1 µs**. Both saved 8 MiB in peak incremental allocation. All eight cases matched gradients exactly. Run `python -m tools.benchmark_pool_bptt` for the 16-round comparison, with 20 CUDA Graph replays per round. This measures the gradient handoff and neuron backward alone.
+
+We also tested shared predicates, explicit PTX and wider register tiles for multi-stream weight gradients. On 32×32 two-stream input at 50% firing none beat the current implementation. The low-rate variant improved one case but regressed on 16×16. The shipped weight-gradient kernel remains unchanged.
+
+<details>
+<summary>P11.16 multi-stream pooling</summary>
 
 ### Fusing the last SEW-ADD with global average pooling
 
@@ -252,7 +309,44 @@ Packed ResNet now counts up to eight output streams in a single CUDA launch. A c
 
 On the 4×4, 512-channel, three-stream readout this reduced forward plus input-gradient time from **28.0 to 18.9 µs**. Run `python -m tools.benchmark_add_pool` for 20 alternating rounds, 100 CUDA Graph replays per round. Timing stops at the surrogate edges and excludes the classifier. See the end-to-end results above for the effect on training.
 
+</details>
+
 <a id="capture"></a>
+
+### Should the trainer capture SGD?
+
+![Energy, time and peak memory during setup and training](docs/research/training-policy.svg)
+
+**Use eager for this workload unless training memory is tight.** The first two runs per strategy selected eager. On the held-out third pair, training including setup used **4.60 kJ** for eager and **4.81 kJ** for graph SGD. Training reservations fell from 1,960 to 1,152 MiB with the graph, but setup peaked at 3,312 MiB. A training budget of 1,500 MiB selects the graph. A setup budget of 2,500 MiB alone selects eager. Together they rule out both candidates.
+
+<details>
+<summary>Plan a run from measured energy</summary>
+
+Pass the raw FP32 logs from the training benchmark above. Use equal numbers of independent launches, at least two per method. The planner checks the checkpoint digest, inputs, full batches and measurement settings. It adds one graph setup to each run, filters by the two reservation limits and selects the lowest median energy within 3% of the fastest feasible active time. It excludes validation. Longer schedules assume constant cost per update.
+
+```bash
+python -m tools.plan_training_energy saved-*.json graph_sgd-*.json \
+  --expected-steps 128 --max-slowdown .03 --output plan.json
+```
+
+```python
+import json
+from pathlib import Path
+from snngrow.training import Trainer
+
+plan = json.loads(Path("plan.json").read_text(encoding="utf-8"))
+print(plan["chosen"], plan["measured_workload"])
+trainer = Trainer(model="sew_resnet18", device="cuda", amp="off", data="./data",
+                  bn_mode="torch", add_backend="ordered", batch_size=64,
+                  steps=4, val_size=5000, **plan["options"])
+```
+
+Use `--train-budget-mib` and `--setup-budget-mib` for separate limits. Python callers can pass the same records to `snngrow.training.plan_training_energy`. Apply only to matching workloads. This configures execution without loading weights or reserving memory. Recalibrate after changing the model, hardware or pacing.
+
+</details>
+
+<details>
+<summary>P12.7 graph initialization</summary>
 
 ### What changes when SGD is captured last?
 
@@ -271,6 +365,8 @@ Three alternating pairs isolate the graph changes against `d0b7e64` on the same 
 CUDA_VISIBLE_DEVICES=0 python -m tools.probe_training_pool --batch-size 64 \
   --replays 10 --device-index 0
 ```
+
+</details>
 
 </details>
 
@@ -503,6 +599,46 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
 
 <a id="transport"></a>
 
+### When is it worth indexing spike counts?
+
+![Latency, energy and power for indexed and original bitstreams](docs/research/indexed-gates.svg)
+
+Try the index when **several filters consume the same detached sum**. A block of 32 channels stores overlap and equality flags for each four-row strip including its halo. Two contiguous bit planes encode counts of at least one and exactly two. The weight gradient reads those planes directly. Forward reuses the flags with CUTLASS weight fragments and keeps every ordered FP32 addition.
+
+At 128 frames, the index adds 16,384 bytes to the two original planes, bringing storage to 2,113,536 bytes (+0.78%). The base-3 transport message below uses 1,677,722 bytes. With independent 80% inputs, reusing the index takes **708 µs**, down from 725 µs for direct base-3 reads. Identical inputs take **676 µs** versus 690 µs. The original streams took 703 and 677 µs. Their energy ranges overlap with the indexed runs. We retain the original route for ordinary training. On independent inputs, pre-summed cuDNN took 328 µs and 210 mJ against 708 µs and 368 mJ for the index. This dense reference excludes the cost of constructing its input.
+
+<details>
+<summary>Prepare once and reuse with several filters</summary>
+
+A received `PackedAddPair` also supports `msg.prepare()`. Keep the index on the same CUDA device and rebuild it when the input changes. Inputs with surrogate gradients must stay on the original path. Use shared 3×3 filters on 32×32 input, stride 1, padding 1, unit dilation, no groups or bias. Input and output channel counts must be multiples of 32 and 8 respectively. Master parameters stay FP32 with optional FP16/BF16 autocast.
+
+```python
+import torch
+from snngrow.experimental import PackedAddPair, PackedConv2d, PackedSpikes
+
+a, b = [PackedSpikes.from_bool(torch.rand(8, 64, 32, 32, device="cuda") < .8)
+        for _ in range(2)]
+tiles = PackedAddPair.prepare_from_spikes(a, b)
+filters = [PackedConv2d(64, 64, 3, padding=1, bias=False, device="cuda")
+           for _ in range(2)]
+loss = sum(tiles.conv2d(f).square().mean() for f in filters)
+loss.backward()
+assert all(f.weight.grad is not None for f in filters)
+```
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
+  --streams 2 --batches 128 --rate .8 --pair --indexed --pairs 4 \
+  --seconds .6 --duty .36 --output indexed.json
+```
+
+Use a new filename and add `--coincident` for identical inputs. Four paired CUDA Graph rounds at 36% duty on one RTX 3090. Only the build + conv row includes preparation from two bitstreams. Transport and the wire-to-index conversion are outside these windows. Board energy includes pacing.
+
+</details>
+
+<details>
+<summary>P9.20 base-3 reads and P9.19 transport measurements</summary>
+
 ### Can a convolution read compressed counts directly?
 
 ![Forward latency, board energy and power for independent and identical inputs](docs/research/compressed-conv.svg)
@@ -565,6 +701,8 @@ assert torch.equal(u.unpack().int() + v.unpack(), a.unpack().int() + b.unpack())
 ```bash
 python -m tools.benchmark_pair_transport --batches 16 128 --output pair.json
 ```
+
+</details>
 
 <details>
 <summary>P9.18 convolution and small-map gradients</summary>
@@ -792,6 +930,62 @@ python -m tools.probe_training_pool --batch-size 32 64 --save-current
 
 <a id="readout"></a>
 
+### How long do aligned mixed-precision gradients stay close?
+
+![Gradient error on the first and twelfth updates and with shared parameters restored](docs/research/amp-trajectories.svg)
+
+**On these samples the first five updates stayed within 10⁻⁵ relative L2 error across 36 comparisons.** Three pairs exceeded 0.001 on update six. By update twelve, 17 pairs exceeded 0.001. The median was 6.25×10⁻⁶ but the maximum reached 1.44. Restoring the packed parameters and BN buffers just before the last update brought every comparison back below **1.27×10⁻⁶**, with identical logits. Replaying one step cannot reverse the optimizer history of independent runs.
+
+Each seed used 192 training images and a fixed 128-image validation subset. Across 48 runs all training losses fell. Only 22 validation losses fell. These are mean validation top-1 scores over three seeds.
+
+| Model input | Initial | Packed | PyTorch | SJ torch | SJ CuPy |
+|:--|--:|--:|--:|--:|--:|
+| CIFAR-10 FP16 | 75.78% | 78.91% | 78.91% | 78.91% | 78.65% |
+| CIFAR-10 BF16 | 76.56% | 80.47% | 80.73% | 80.73% | 80.47% |
+| CIFAR-100 FP16 | 55.47% | 53.91% | 53.91% | 53.91% | 53.65% |
+| CIFAR-100 BF16 | 56.25% | 53.91% | 53.13% | 53.13% | 53.13% |
+
+<details>
+<summary>Reproduce the independent updates and shared-state replay</summary>
+
+Start from the same CIFAR-10 SEW-ResNet18 IF checkpoint at epoch 95 or CIFAR-100 Spiking ResNet18 PLIF at epoch 99. T=4. Each backend starts fresh momentum SGD with momentum 0.9. Seeds change data order, augmentation and rate encoding. Training inputs and labels are matched across backends and precisions. Loss scales are 128 for FP16 and 1 for BF16.
+
+The dense controls use the padded FP32 accumulation and local PLIF settings described below. Each trained state is evaluated with its own BN buffers in a common packed model. These controls test numerical behavior separately from the FP32 timing experiments.
+
+```bash
+python -m tools.probe_amp_convergence --resume runs/c10/best.pt --data ./data \
+  --amp fp16 --seeds 4101 4102 4103 --batch-size 16 --updates 12 \
+  --lr .001 --val-offset 4800 --val-batches 8 --output drift-c10-fp16.json
+```
+
+Repeat with `--amp bf16`, the other checkpoint and distinct output filenames. Default settings also compare the last gradient on shared weights and buffers without a further update.
+
+</details>
+
+### Does a lower learning rate help after 128 updates?
+
+![Training and validation losses for the packed models](docs/research/amp-finetune.svg)
+
+All 24 runs reduced training loss. With a fresh SGD optimizer and a learning rate of 0.001, **all 12 validation losses rose**. At 0.0001, six fell. Eight runs maintained or improved validation top-1. The largest mean improvement was 1.30 percentage points on CIFAR-10 BF16. CIFAR-100 BF16 still lost 1.69 points.
+
+| Packed model | Initial | LR 0.001 | LR 0.0001 | Three-seed range at 0.0001 |
+|:--|--:|--:|--:|--:|
+| CIFAR-10 FP16 | 78.71% | 76.56% | 79.36% | 79.10–79.69% |
+| CIFAR-10 BF16 | 78.91% | 76.82% | 80.21% | 79.49–81.45% |
+| CIFAR-100 FP16 | 50.20% | 48.31% | 50.59% | 49.61–51.17% |
+| CIFAR-100 BF16 | 51.76% | 48.70% | 50.07% | 49.61–50.39% |
+
+The table shows means on 512 fixed validation images. Each run used 2,048 training examples. Input hashes matched across learning rates and precisions. The larger validation subset differs from the 12-step probe above. These checkpoint experiments measure sensitivity to continued training. Full multi-seed AMP convergence from initialization remains unverified.
+
+```bash
+python -m tools.probe_amp_convergence --resume runs/c10/best.pt --data ./data \
+  --amp bf16 --backends packed --seeds 4101 4102 4103 --batch-size 16 \
+  --updates 128 --lr .0001 --val-offset 4480 --val-batches 32 --output c10-bf16-low.json
+```
+
+<details>
+<summary>P10.19 local PLIF rounding and checkpoint validation</summary>
+
 ### Can PLIF match without changing global CuPy settings?
 
 ![CuPy threshold flips, prediction changes and gradient error](docs/research/plif-local.svg)
@@ -813,6 +1007,8 @@ python -m tools.compare_cifar_thresholds --resume runs/c10/best.pt --data ./data
 ```
 
 Repeat with BF16 and fresh filenames. For CIFAR-100 use its checkpoint and `--add-backend auto`. Validation batches 293–300 contain 128 images per dataset, reused for both precisions. With T=4 each backend sees 1,199,570,944 threshold decisions over 32 batches.
+
+</details>
 
 </details>
 
@@ -1049,6 +1245,10 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 
 ## Development log and numerical limits
 
+- **P12.8** · Select eager or captured SGD from paired energy runs with separate setup and training budgets.
+- **P11.17** · Batch CIFAR transforms and read broadcast gradients directly in IF and PLIF backward.
+- **P10.20** · Compare four independent AMP trajectories, replay shared weights and test two learning rates with three seeds.
+- **P9.21** · Index reusable sums of two packed spike streams. Check weight gradients, latency and board energy.
 - **P12.7** · Defer momentum storage and record contiguous SGD updates after pool selection.
 - **P11.16** · Combine packed counting, global average pooling and residual addition. Share input gradients.
 - **P10.19** · Round CuPy PLIF charge locally and check alignment across backends.
@@ -1079,7 +1279,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 - **P9.14** · New two- and three-stream tiles matched earlier kernels bitwise across 144 precision and shape cases. The integrated extension passed 12 additional reference comparisons and six small-batch checks.
 - **P9.13** · Completed the six CIFAR training runs and paired inference and backward comparisons above.
 
-The source and independently installed CUDA wheel each passed **2,410 tests** on RTX 3090 (Python 3.9, PyTorch 2.7.1+cu118, CUDA Toolkit 11.7, SpikingJelly 0.0.0.0.14, CuPy 13.3.0). The CPU wheel passed 639 tests and skipped 1,577. Windows CPU checks passed 638 and skipped 1,578. The SM89 extension compiled with CUDA 11.8. Earlier RTX 4090 measurements above come from previous builds. Run `python -m pytest -q tests` for the suite.
+The source and independently installed CUDA wheel each passed **2,480 tests** on RTX 3090 (Python 3.9, PyTorch 2.7.1+cu118, CUDA Toolkit 11.7, SpikingJelly 0.0.0.0.14, CuPy 13.3.0). Each skipped five tests requiring multiple visible GPUs. The CPU wheel passed 672 tests and skipped 1,619. Windows CPU checks passed 671 and skipped 1,620. The SM89 extension compiled with CUDA 11.8. Earlier RTX 4090 measurements above come from previous builds. Run `python -m pytest -q tests` for the suite.
 
 <a id="cite"></a>
 

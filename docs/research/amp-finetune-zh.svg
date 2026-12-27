@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" role="img" aria-labelledby="title desc">
+<title id="title">相同检查点继续训练 128 步，验证损失怎么变？</title><desc id="desc">位打包模型 · 每组 3 个种子的均值 · 2,048 张训练图 · 固定 512 张验证图 · 交叉熵越低越好</desc>
+<rect width="1100" height="640" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">相同检查点继续训练 128 步，验证损失怎么变？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">位打包模型 · 每组 3 个种子的均值 · 2,048 张训练图 · 固定 512 张验证图 · 交叉熵越低越好</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">数据与精度</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">起点</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">学习率 0.001</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">学习率 0.0001</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">验证交叉熵</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">CIFAR-10 · IF，CIFAR-100 · PLIF</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">CIFAR-10 FP16</text>
+<rect x="267" y="182" width="53.08" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.627</text>
+<rect x="531" y="182" width="61.62" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.728</text>
+<rect x="803" y="182" width="54.43" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.643</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">CIFAR-10 BF16</text>
+<rect x="267" y="222" width="53.46" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.632</text>
+<rect x="531" y="222" width="59.04" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.698</text>
+<rect x="803" y="222" width="53.18" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.629</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">CIFAR-100 FP16</text>
+<rect x="267" y="262" width="168.13" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.988</text>
+<rect x="531" y="262" width="174.91" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2.068</text>
+<rect x="803" y="262" width="168.38" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.990</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">CIFAR-100 BF16</text>
+<rect x="267" y="302" width="169.83" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2.008</text>
+<rect x="531" y="302" width="176.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2.081</text>
+<rect x="803" y="302" width="168.87" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.996</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">训练交叉熵</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">CIFAR-10 · IF，CIFAR-100 · PLIF</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">CIFAR-10 FP16</text>
+<rect x="267" y="396" width="28.75" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.340</text>
+<rect x="531" y="396" width="16.64" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.197</text>
+<rect x="803" y="396" width="26.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.307</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">CIFAR-10 BF16</text>
+<rect x="267" y="436" width="28.65" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.339</text>
+<rect x="531" y="436" width="15.83" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.187</text>
+<rect x="803" y="436" width="26.33" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.311</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">CIFAR-100 FP16</text>
+<rect x="267" y="476" width="78.35" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.926</text>
+<rect x="531" y="476" width="56.53" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.668</text>
+<rect x="803" y="476" width="75.96" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.898</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">CIFAR-100 BF16</text>
+<rect x="267" y="516" width="78.76" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.931</text>
+<rect x="531" y="516" width="55.67" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.658</text>
+<rect x="803" y="516" width="74.56" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.881</text>
+<text x="35" y="576" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">学习率之间的训练流与验证输入一致。各列共用刻度，训练和验证在相同模型状态下评估。</text>
+<text x="35" y="601" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">从 CIFAR-10 第 95 轮、CIFAR-100 第 99 轮检查点启动，重建 SGD 动量。结果仅反映短程微调。</text>
+</g></svg>

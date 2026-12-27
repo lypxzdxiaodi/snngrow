@@ -161,11 +161,11 @@ class CIFARData:
 
     def __init__(self, dataset="cifar10", *, root="data", batch_size=64, val_size=5000,
                  steps=4, encoding="rate", seed=2026, validation_seed=None,
-                 workers=0, device="cpu", download=False, fake=False):
+                 workers=0, device="cpu", download=False, fake=False, cifar_loader="batch"):
         self._options = dict(dataset=dataset, data=Path(root), batch_size=batch_size,
                              val_size=val_size, steps=steps, encoding=encoding, seed=seed,
                              validation_seed=validation_seed, workers=workers, device=device,
-                             download=download, fake=fake)
+                             download=download, fake=fake, cifar_loader=cifar_loader)
         self._args, _ = _options(**self._options)
 
     @property
@@ -173,7 +173,11 @@ class CIFARData:
         return 10 if self._args.dataset == "cifar10" else 100
 
     def loader(self, split):
-        """Return a torchvision loader. Only the training split is augmented."""
+        """Return NCHW float batches, augmenting only the training split.
+
+        The default batch collator reads raw CIFAR bytes. Select
+        cifar_loader="torchvision" for per-item dataset transforms.
+        """
         if split not in ("train", "validation", "test"):
             raise ValueError("expected train, validation or test")
         if split == "validation" and not self._args.val_size:
@@ -227,6 +231,10 @@ class Trainer:
             options["model"] = model
         if isinstance(data, CIFARData):
             overlap = data._options.keys() & options.keys()
+            # An energy plan records the measured loader. Enforce agreement
+            # with the dataset without rejecting a matching explicit policy.
+            if "cifar_loader" in overlap and options["cifar_loader"] == data._options["cifar_loader"]:
+                overlap.discard("cifar_loader")
             if overlap:
                 raise TypeError(f"set {sorted(overlap)} on CIFARData only")
             options.update(data._options)

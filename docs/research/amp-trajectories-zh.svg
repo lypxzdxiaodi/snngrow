@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 908" width="1100" height="908" role="img" aria-labelledby="title desc">
+<title id="title">独立更新 12 步后，同状态回放能否恢复梯度一致？</title><desc id="desc">梯度相对 L2 误差 · 三个种子取均值 · 各列独立刻度 · 首步和回放以百万分之一为单位</desc>
+<rect width="1100" height="908" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">独立更新 12 步后，同状态回放能否恢复梯度一致？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">梯度相对 L2 误差 · 三个种子取均值 · 各列独立刻度 · 首步和回放以百万分之一为单位</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">稠密对照</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">首步（×10⁻⁶）</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">独立第 12 步</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">同状态回放（×10⁻⁶）</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-10 · FP16</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">SEW-ResNet18 · IF</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">PyTorch</text>
+<rect x="267" y="182" width="168.27" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.182</text>
+<rect x="531" y="182" width="179.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.60588</text>
+<rect x="803" y="182" width="176.60" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.230</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="222" width="168.27" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.182</text>
+<rect x="531" y="222" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.60588</text>
+<rect x="803" y="222" width="176.60" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.230</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="262" width="168.29" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.182</text>
+<rect x="531" y="262" width="37.25" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.12607</text>
+<rect x="803" y="262" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.233</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-10 · BF16</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">SEW-ResNet18 · IF</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">PyTorch</text>
+<rect x="267" y="356" width="171.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.201</text>
+<rect x="531" y="356" width="14.04" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.04753</text>
+<rect x="803" y="356" width="167.77" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.168</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="396" width="171.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.201</text>
+<rect x="531" y="396" width="14.04" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.04753</text>
+<rect x="803" y="396" width="167.77" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.168</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="436" width="170.96" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.200</text>
+<rect x="531" y="436" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4.8e-6</text>
+<rect x="803" y="436" width="168.05" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.170</text>
+<rect x="28" y="478" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="503" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-100 · FP16</text>
+<text x="1052" y="503" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Spiking ResNet18 · PLIF</text>
+<rect x="28" y="519" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="544" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">PyTorch</text>
+<rect x="267" y="530" width="148.27" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.041</text>
+<rect x="531" y="530" width="74.75" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.25302</text>
+<rect x="803" y="530" width="148.79" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.036</text>
+<rect x="28" y="559" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="584" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="570" width="148.27" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.041</text>
+<rect x="531" y="570" width="74.75" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.25302</text>
+<rect x="803" y="570" width="148.79" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.036</text>
+<rect x="28" y="599" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="624" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="610" width="148.60" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.044</text>
+<rect x="531" y="610" width="139.08" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.47075</text>
+<rect x="803" y="610" width="149.20" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.039</text>
+<rect x="28" y="652" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="677" font-weight="690" font-size="18" fill="#173148" text-anchor="start">CIFAR-100 · BF16</text>
+<text x="1052" y="677" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Spiking ResNet18 · PLIF</text>
+<rect x="28" y="693" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="718" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">PyTorch</text>
+<rect x="267" y="704" width="147.52" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="718" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.036</text>
+<rect x="531" y="704" width="144.63" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="718" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.48954</text>
+<rect x="803" y="704" width="147.88" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="718" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.030</text>
+<rect x="28" y="733" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="758" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="744" width="147.52" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="758" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.036</text>
+<rect x="531" y="744" width="144.63" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="758" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.48954</text>
+<rect x="803" y="744" width="147.88" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="758" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.030</text>
+<rect x="28" y="773" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="798" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="784" width="147.92" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="798" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.039</text>
+<rect x="531" y="784" width="144.63" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="798" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.48954</text>
+<rect x="803" y="784" width="148.47" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="798" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.034</text>
+<text x="35" y="844" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">每步使用相同脉冲和标签，四个实现分别执行 SGD。回放时将对照恢复到位打包模型更新前的参数和 BN 状态。</text>
+<text x="35" y="869" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">36 对比较中，独立更新后有 17 对超过 0.001。同状态回放全部低于 1.27×10⁻⁶。</text>
+</g></svg>

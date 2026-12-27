@@ -152,3 +152,70 @@ def test_direct_offset_and_graph():
                 tuple(t._data for t in PackedAddPair(data, shape).as_terms()),
                 w, shape, (1, 1), (1, 1), (1, 1), 1)
             assert torch.equal(result.view(torch.int32), ref.view(torch.int32))
+
+
+def test_prepared_counts_require_valid_detached_inputs():
+    a = PackedSpikes.from_bool(torch.zeros(32, 32, 32, dtype=torch.bool))
+    prepare = PackedAddPair.prepare_from_spikes
+    with pytest.raises(RuntimeError, match="CUDA"):
+        prepare(a, a)
+    with pytest.raises(ValueError):
+        prepare(a.flatten(), a.flatten())
+    with pytest.raises(ValueError):
+        prepare(a, a.flatten())
+    edge = packed_sigmoid(torch.randn(a.shape, requires_grad=True))
+    with pytest.raises(RuntimeError, match="detached"):
+        prepare(edge, a)
+
+
+@cuda
+@pytest.mark.parametrize("n,ci,co", [(0, 32, 8), (3, 96, 24), (32, 64, 64)])
+@pytest.mark.parametrize("amp", [None, torch.float16, torch.bfloat16])
+def test_prepared_pair_backward_and_wire(n, ci, co, amp):
+    if amp == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("requires BF16")
+    with torch.cuda.stream(torch.cuda.Stream()):
+        shape = (1, n, ci, 32, 32)
+        x, y = (torch.rand(shape, device="cuda") < .8 for _ in range(2))
+        x[..., 3:9, :] = False
+        y[..., :16, :] = x[..., :16, :]
+        a, b = map(PackedSpikes.from_bool, (x, y))
+        indexed = PackedAddPair.prepare_from_spikes(a, b)
+        wire = PackedAddPair.from_spikes(a, b)
+        assert indexed.storage_nbytes == 2 * a.storage_nbytes + a.storage_nbytes // 64
+        conv = PackedConv2d(ci, co, 3, padding=1, bias=False, device="cuda")
+        with torch.autocast("cuda", dtype=amp or torch.float16, enabled=amp is not None):
+            ref = packed_terms_conv2d([a, b], conv, add_backend="ordered")
+            outputs = [indexed.conv2d(conv), wire.prepare().conv2d(conv)]
+        grad = torch.randn_like(ref).transpose(-1, -2)
+        expected, = torch.autograd.grad(ref, conv.weight, grad)
+        for out in outputs:
+            assert torch.equal(out.view(torch.int32), ref.view(torch.int32))
+            actual, = torch.autograd.grad(out, conv.weight, grad)
+            assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@cuda
+def test_prepared_pair_graph_rebuilds_stripe_index():
+    ext = cuda_extension()
+    shape = (3, 32, 32, 32)
+    w = torch.randn(8, 32, 3, 3, device="cuda")
+    with torch.cuda.stream(torch.cuda.Stream()):
+        # Offset views exercise unaligned input handling in the preparation step.
+        a, b = (torch.zeros(3 * 4096 + 1, dtype=torch.uint8, device="cuda")[1:]
+                for _ in range(2))
+        op = ext.prepared_pair_conv2d_cuda
+        data = ext.prepare_add_pair_cuda(a, b)
+        with pytest.raises(RuntimeError):
+            op(data[:-1], w, shape)
+        with pytest.raises(RuntimeError):
+            ext.prepare_add_pair_cuda(a[1:], b)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            output = op(ext.prepare_add_pair_cuda(a, b), w, shape)
+        for left, right in ((0, 0), (255, 255), (85, 170), (127, 249)):
+            a.fill_(left)
+            b.fill_(right)
+            graph.replay()
+            target = ext.packed_terms_cuda([a, b], w, shape, (1, 1), (1, 1), (1, 1), 1)
+            assert torch.equal(output.view(torch.int32), target.view(torch.int32))

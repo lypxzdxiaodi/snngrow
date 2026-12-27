@@ -28,7 +28,7 @@ from . import train_cifar
 from .resnet_reference import has_atgf, run, sj_model
 
 
-def _arguments(argv, *, description=__doc__, batch_size=8, batches=16):
+def _arguments(argv, *, description=__doc__, batch_size=8, batches=16, track_source=False):
     parser = argparse.ArgumentParser(description=description,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--resume", type=Path, required=True)
@@ -55,6 +55,8 @@ def _arguments(argv, *, description=__doc__, batch_size=8, batches=16):
         options.extend(["--bn-mode", args.bn_mode])
     if args.add_backend:
         options.extend(["--add-backend", args.add_backend])
+    if track_source:
+        args.source_stat = args.resume.stat()
     config, saved = train_cifar._arguments(options)
     if config.fake or config.profile != "full":
         parser.error("the official model comparison requires real CIFAR and a full-width checkpoint")

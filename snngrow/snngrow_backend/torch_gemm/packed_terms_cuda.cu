@@ -241,6 +241,34 @@ __device__ __forceinline__ unsigned classify_channels(
     return __ballot_sync(0xffffffffu, differences == 0);
 }
 
+// Planes stay contiguous for the native dWeight kernel. The trailer has
+// eight (tied, overlap) ballots per 32-channel tile, one per four-row
+// warp stripe. These include the same vertical halos as classify_channels.
+__global__ void prepare_pair(const uint32_t* a, const uint32_t* b,
+                             uint32_t* out, int words) {
+    __shared__ unsigned tile[2][32 * 34];
+    const unsigned tid = threadIdx.x;
+    if (tid < 32) {
+        tile[0][tid * 34] = tile[1][tid * 34] = 0;
+        tile[0][tid * 34 + 33] = tile[1][tid * 34 + 33] = 0;
+    }
+    #pragma unroll
+    for (int i = tid; i < 1024; i += 256) {
+        const int src = blockIdx.x * 1024 + i;
+        const unsigned x = a[src], y = b[src];
+        const int dst = (i / 32) * 34 + 1 + i % 32;
+        out[src] = tile[0][dst] = x | y;
+        out[words + src] = tile[1][dst] = x & y;
+    }
+    __syncthreads();
+    unsigned overlap;
+    const unsigned tied = classify_channels<1>(tile, overlap);
+    if (tid % 32 == 0) {
+        auto* meta = reinterpret_cast<uint2*>(out + 2 * words);
+        meta[blockIdx.x * 8 + tid / 32] = make_uint2(tied, overlap);
+    }
+}
+
 // Keep the predicate and all eight FP32 accumulators in registers.
 // False gates leave the accumulator bits untouched, even for signed
 // zeros. Do not fold repeated terms into a single scaled weight.
@@ -387,7 +415,7 @@ __device__ __forceinline__ uint2 pair_row(
 // one packed word per source row, including the vertical halo, then
 // broadcast each OIHW fragment to the output pixels in every warp.
 template <typename Scalar, int Width, int Max, int S, int K, int Pixels, int Height, int Outputs,
-          bool Encoded = false>
+          bool Encoded = false, bool Prepared = false>
 __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ out) {
     constexpr bool wide = Width == 32 && K == 3 && Outputs >= 8;
     // The dual-stream ordered path shares one filter tile across the
@@ -457,6 +485,12 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 filter[q * chunk * taps + i] = f;
             }
         }
+        uint2 masks{};
+        if constexpr (Prepared) {
+            static_assert(full && !Encoded);
+            const auto* meta = reinterpret_cast<const uint2*>(p.src[2]);
+            masks = meta[((n * p.ci + base) / 32) * 8 + tid / 32];
+        }
         bool occupied = false;
         constexpr int input_lines = (full || triple) ? Width : lines;
         for (int i = tid; i < chunk * input_lines; i += threads) {
@@ -475,7 +509,8 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 // this preserves each FP32 rounding step in tap order.
                 const unsigned left = reinterpret_cast<const uint32_t*>(p.src[0])[src];
                 const unsigned right = reinterpret_cast<const uint32_t*>(p.src[1])[src];
-                const unsigned either = left | right, both = left & right;
+                const unsigned either = Prepared ? left : left | right;
+                const unsigned both = Prepared ? right : left & right;
                 const int dst = (i / Width) * lines + 1 + i % Width;
                 if constexpr (triple) {
                     const unsigned third = reinterpret_cast<const uint32_t*>(p.src[2])[src];
@@ -562,7 +597,12 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
         }
         unsigned tied = 0, planes = 0;
         if constexpr (full || triple) {
-            tied = classify_channels<S>(tile, planes);
+            if constexpr (Prepared) {
+                tied = masks.x;
+                planes = masks.y;
+            } else {
+                tied = classify_channels<S>(tile, planes);
+            }
             // All channels require every plane and none are tied. Dispatch
             // once per warp, avoiding two or three tests per input channel.
             // The gates themselves remain exact for every output position.
@@ -1031,7 +1071,31 @@ at::Tensor packed_ordered_cuda(
     return ordered_impl(data, weight, shape, stride, padding, dilation, groups, true);
 }
 
-at::Tensor packed_pair_conv2d_cuda(
+at::Tensor prepare_add_pair_cuda(const at::Tensor& a, const at::Tensor& b) {
+    TORCH_CHECK(a.is_cuda() && a.device() == b.device() && a.dim() == 1 && b.dim() == 1 &&
+                a.layout() == at::kStrided && b.layout() == at::kStrided &&
+                a.scalar_type() == at::kByte && b.scalar_type() == at::kByte &&
+                a.numel() == b.numel() && a.numel() % 4096 == 0 && a.numel() <= INT_MAX / 8,
+                "expected matching CUDA byte vectors containing whole 32x32x32 tiles");
+    const c10::cuda::CUDAGuard guard(a.device());
+    const int bytes = a.numel();
+    auto data = at::empty({2 * bytes + bytes / 64}, a.options());
+    if (!bytes) return data;
+    auto aligned = [](const at::Tensor& x) {
+        auto y = x.resolve_neg().contiguous();
+        return reinterpret_cast<uintptr_t>(y.data_ptr<uint8_t>()) % 4 ? y.clone() : y;
+    };
+    const auto left = aligned(a), right = aligned(b);
+    prepare_pair<<<bytes / 4096, 256, 0, c10::cuda::getCurrentCUDAStream()>>>(
+        reinterpret_cast<const uint32_t*>(left.data_ptr<uint8_t>()),
+        reinterpret_cast<const uint32_t*>(right.data_ptr<uint8_t>()),
+        reinterpret_cast<uint32_t*>(data.data_ptr<uint8_t>()), bytes / 4);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return data;
+}
+
+template <bool Prepared>
+static at::Tensor pair_forward(
     const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape) {
     TORCH_CHECK(weight.is_cuda() && weight.layout() == at::kStrided && weight.dim() == 4 &&
                 (weight.scalar_type() == at::kFloat || weight.scalar_type() == at::kHalf ||
@@ -1049,7 +1113,9 @@ at::Tensor packed_pair_conv2d_cuda(
                 "packed pair convolution requires 32-bit indexing");
     const int n = shape[0], ci = shape[1], co = weight.size(0);
     const int positions = n * ci * 1024;
-    const int bytes = positions / 5 + (positions % 5 != 0);
+    const int plane_bytes = positions / 8;
+    const int bytes = Prepared ? 2 * plane_bytes + plane_bytes / 64
+                               : positions / 5 + (positions % 5 != 0);
     // PackedAddPair validates base-3 codes and tail digits on receipt.
     // Do not read device data on the host when capturing the forward pass.
     TORCH_CHECK(data.device() == weight.device() && data.layout() == at::kStrided &&
@@ -1062,6 +1128,12 @@ at::Tensor packed_pair_conv2d_cuda(
     const auto w = weight.resolve_neg().contiguous();
     Terms p{};
     p.src[0] = data.data_ptr<uint8_t>();
+    if constexpr (Prepared) {
+        TORCH_CHECK(reinterpret_cast<uintptr_t>(p.src[0]) % alignof(uint2) == 0,
+                    "prepared pair needs an 8-byte aligned payload");
+        p.src[1] = p.src[0] + plane_bytes;
+        p.src[2] = p.src[1] + plane_bytes;
+    }
     p.count = 2;
     p.bytes = bytes;
     p.ci = ci;
@@ -1074,7 +1146,7 @@ at::Tensor packed_pair_conv2d_cuda(
     const dim3 grid(1, co / 8, n);
     auto run = [&](auto* ptr) {
         using Scalar = std::remove_pointer_t<decltype(ptr)>;
-        rows<Scalar, 32, 2, 1, 3, 4, 32, 8, true>
+        rows<Scalar, 32, 2, 1, 3, 4, 32, 8, !Prepared, Prepared>
             <<<grid, 256, 0, stream>>>(p, ptr, out.data_ptr<float>());
     };
     if (w.scalar_type() == at::kFloat) run(w.data_ptr<float>());
@@ -1082,4 +1154,15 @@ at::Tensor packed_pair_conv2d_cuda(
     else run(w.data_ptr<at::BFloat16>());
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return out;
+}
+
+
+at::Tensor packed_pair_conv2d_cuda(
+    const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape) {
+    return pair_forward<false>(data, weight, shape);
+}
+
+at::Tensor prepared_pair_conv2d_cuda(
+    const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape) {
+    return pair_forward<true>(data, weight, shape);
 }

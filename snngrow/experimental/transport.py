@@ -104,6 +104,32 @@ class PackedAddPair:
         x, y = _decode(self._data, self._numel)
         return PackedSpikes._owned(x, self.shape), PackedSpikes._owned(y, self.shape)
 
+    @staticmethod
+    def prepare_from_spikes(a, b):
+        """Index a detached pair once for repeated CUDA 32x32 convolutions.
+
+        The compute layout holds two packed planes and a 64-byte index per
+        32 input channels per image. Build it once per new activation.
+        Unlike the wire representation it is not a compression step.
+        """
+        if not isinstance(a, PackedSpikes) or not isinstance(b, PackedSpikes):
+            raise TypeError("expected two PackedSpikes")
+        if a.shape != b.shape or a.device != b.device:
+            raise ValueError("expected equal shapes and devices")
+        if a.requires_grad or b.requires_grad:
+            raise RuntimeError("pair preparation requires detached spikes")
+        if (len(a.shape) < 3 or a.shape[-2:] != (32, 32)
+                or a.shape[-3] <= 0 or a.shape[-3] % 32):
+            raise ValueError("expected [..., C, 32, 32] with C divisible by 32")
+        if not a._data.is_cuda or not hasattr(cuda_extension(), "prepare_add_pair_cuda"):
+            raise RuntimeError("pair preparation requires the packed CUDA extension")
+        data = cuda_extension().prepare_add_pair_cuda(a._data, b._data)
+        return _PreparedPair(data, a.shape, a.numel)
+
+    def prepare(self):
+        """Build a reusable compute layout from a received wire message."""
+        return self.prepare_from_spikes(*self.as_terms())
+
     def conv2d(self, conv):
         """Read base-3 counts directly in the forward CUDA tile.
 
@@ -112,34 +138,65 @@ class PackedAddPair:
         or bias. Only the filter is differentiable. Its backward decodes two
         packed planes on demand. Use as_terms() for other geometries.
         """
-        if not isinstance(conv, PackedConv2d):
-            raise TypeError("expected PackedConv2d")
-        w = conv.weight
-        shape, params, _ = _geometry(self.shape, w, conv.stride, conv.padding,
-                                     conv.dilation, conv.groups)
-        if (conv.bias is not None or shape[1] % 32 or w.size(0) % 8
-                or shape[2:] != (32, 32) or tuple(w.shape[2:]) != (3, 3)
-                or params != ((1, 1), (1, 1), (1, 1), 1)):
-            raise ValueError("unsupported direct ADD convolution geometry or bias")
-        if self._data.device != w.device:
-            raise ValueError("message and weight must be on the same device")
-        if not use_cuda(w, conv.backend) or not hasattr(cuda_extension(), "packed_pair_conv2d_cuda"):
-            raise RuntimeError("direct ADD convolution requires the packed CUDA extension")
-        y = _Direct.apply(w, self._data, shape, params, self._numel)
-        return y.reshape(*self.shape[:-3], w.size(0), 32, 32)
+        return _apply_pair(self, conv, False)
+
+
+class _PreparedPair:
+    """Device-local indexed counts. Only the shared convolution filter has gradients."""
+    __slots__ = ("_data", "shape", "_numel")
+
+    def __init__(self, data, shape, numel):
+        self._data, self.shape, self._numel = data, shape, numel
+
+    @property
+    def storage_nbytes(self):
+        return self._data.numel()
+
+    def conv2d(self, conv):
+        """Run the same ordered operation as PackedAddPair.conv2d, reusing the index."""
+        return _apply_pair(self, conv, True)
+
+
+def _apply_pair(pair, conv, prepared):
+    if not isinstance(conv, PackedConv2d):
+        raise TypeError("expected PackedConv2d")
+    w = conv.weight
+    shape, params, _ = _geometry(pair.shape, w, conv.stride, conv.padding,
+                                 conv.dilation, conv.groups)
+    if (conv.bias is not None or shape[1] % 32 or w.size(0) % 8
+            or shape[2:] != (32, 32) or tuple(w.shape[2:]) != (3, 3)
+            or params != ((1, 1), (1, 1), (1, 1), 1)):
+        raise ValueError("unsupported direct ADD convolution geometry or bias")
+    if pair._data.device != w.device:
+        raise ValueError("message and weight must be on the same device")
+    op = "prepared_pair_conv2d_cuda" if prepared else "packed_pair_conv2d_cuda"
+    if not use_cuda(w, conv.backend) or not hasattr(cuda_extension(), op):
+        raise RuntimeError("direct ADD convolution requires the packed CUDA extension")
+    data = pair._data
+    if torch.is_grad_enabled() and w.requires_grad and data.is_inference():
+        data = data.clone()
+    y = _Direct.apply(w, data, shape, params, pair._numel, prepared)
+    return y.reshape(*pair.shape[:-3], w.size(0), 32, 32)
 
 
 class _Direct(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, weight, data, shape, params, n):
+    def forward(ctx, weight, data, shape, params, n, prepared):
         ctx.save_for_backward(data)
-        ctx.geometry = shape, params, n
-        return cuda_extension().packed_pair_conv2d_cuda(data, autocast_weight(weight), shape)
+        ctx.geometry = shape, params, n, prepared
+        ext = cuda_extension()
+        op = ext.prepared_pair_conv2d_cuda if prepared else ext.packed_pair_conv2d_cuda
+        return op(data, autocast_weight(weight), shape)
 
     @staticmethod
     @once_differentiable
     def backward(ctx, grad):
-        shape, params, n = ctx.geometry
-        planes = _decode(ctx.saved_tensors[0], n)
+        shape, params, n, prepared = ctx.geometry
+        data, = ctx.saved_tensors
+        if prepared:
+            size = n // 8
+            planes = data[:size], data[size:2 * size]
+        else:
+            planes = _decode(data, n)
         dw = cuda_extension().packed_terms_dw_cuda(planes, grad, shape, (3, 3), *params)
-        return dw, None, None, None, None
+        return dw, None, None, None, None, None

@@ -122,6 +122,7 @@ def _phase(model, name, cfg, loader, rng, opt, board, duty, limit, graph=None):
     for batch in range(min(len(loader), limit or len(loader))):
         before = time.perf_counter()
         images, labels = next(it)
+        load_time = time.perf_counter() - before
         if graph is None:
             row, payload = _step(model, name, images, labels, cfg, rng, opt, events)
         else:
@@ -131,6 +132,7 @@ def _phase(model, name, cfg, loader, rng, opt, board, duty, limit, graph=None):
         digest.update(labels.numpy().tobytes())
         del payload
         row["active"] = time.perf_counter() - before
+        row["load"] = load_time
         rows.append(row)
         temp = board.sample()
         if (batch + 1) % 100 == 0:
@@ -145,6 +147,7 @@ def _phase(model, name, cfg, loader, rng, opt, board, duty, limit, graph=None):
     result = _aggregate(rows, elapsed, delta, torch.cuda.max_memory_allocated(), training)
     # Resetting peaks keeps the graph pool and cache. Include both here.
     result["peak_reserved_MiB"] = torch.cuda.max_memory_reserved() / 2**20
+    result["load_ms"] = 1000 * sum(r["load"] for r in rows)
     if not limit and result["samples"] != len(loader.dataset):
         raise RuntimeError("incomplete epoch")
     result["input_sha256"] = digest.hexdigest()
@@ -223,6 +226,7 @@ def _check_inputs(results):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, add_help=False, allow_abbrev=False)
+    parser.add_argument("--cifar-loader", choices=("torchvision", "batch"), default="batch")
     parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--duty", type=float, default=.55)
     parser.add_argument("--epochs", type=int, default=1)
@@ -237,10 +241,22 @@ def main(argv=None):
             or min(opts.train_batches, opts.eval_batches) < 0
             or len(set(opts.methods)) != len(opts.methods)):
         parser.error("invalid thermal, training or method settings")
-    args, cfg, state = compare_cifar._arguments(rest, description=__doc__, batch_size=64, batches=1)
+    args, cfg, state = compare_cifar._arguments(rest, description=__doc__, batch_size=64, batches=1,
+                                                 track_source=True)
     if (args.test or args.output.exists() or args.output.suffix != ".json" or not cfg.val_size
             or args.no_training_probe or args.max_eval_batches != 1):
         parser.error("use validation, --eval-batches, training probe and a new .json output")
+    cfg.cifar_loader = opts.cifar_loader
+    # Bind independent policy measurements to the same checkpoint without
+    # storing its name, path or contents in reports.
+    digest = sha256()
+    with args.resume.open("rb") as source:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            digest.update(block)
+    after = args.resume.stat()
+    if any(getattr(after, k) != getattr(args.source_stat, k)
+           for k in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")):
+        raise RuntimeError("checkpoint changed while loading or hashing")
     board = Board(opts.device_index)
     board.attach()
     import cupy
@@ -248,6 +264,7 @@ def main(argv=None):
             or cupy.cuda.get_current_stream().ptr != torch.cuda.current_stream().cuda_stream):
         raise RuntimeError("use a shared default stream")
     result = dict(dataset=cfg.dataset, model=cfg.model, source_epoch=state["epoch"],
+                  source_sha256=digest.hexdigest(), workers=cfg.workers,
                   **vars(opts), limited=bool(opts.train_batches or opts.eval_batches),
                   seed=cfg.seed, validation_seed=cfg.validation_seed, batch=cfg.batch_size,
                   steps=cfg.steps, bn_mode=cfg.bn_mode, add_backend=cfg.add_backend,

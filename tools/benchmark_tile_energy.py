@@ -178,6 +178,20 @@ def case(board, n, terms, args, baseline=None):
             graphs[key], y = capture(fn)
             torch.testing.assert_close(a.view(torch.int32), y.view(torch.int32), rtol=0, atol=0)
             names = (*names, key)
+    if args.indexed and terms == 2:
+        indexed = ext.prepare_add_pair_cuda(*packed)
+
+        def cached():
+            return ext.prepared_pair_conv2d_cuda(indexed, weight, shape)
+
+        def prepare():
+            data = ext.prepare_add_pair_cuda(*packed)
+            return ext.prepared_pair_conv2d_cuda(data, weight, shape)
+
+        for key, fn in (("indexed", cached), ("prepare_conv", prepare)):
+            graphs[key], y = capture(fn)
+            torch.testing.assert_close(a.view(torch.int32), y.view(torch.int32), rtol=0, atol=0)
+            names = (*names, key)
     trials = []
     for i in range(args.pairs):
         pair = {}
@@ -215,6 +229,8 @@ def main(argv=None):
     parser.add_argument("--include-merge", action="store_true", help="also time summing dense input streams")
     parser.add_argument("--pair", action="store_true",
                         help="time split, direct and encode + direct compressed ADD for two streams")
+    parser.add_argument("--indexed", action="store_true",
+                        help="time prepared two-stream masks with and without construction")
     parser.add_argument("--baseline", type=Path,
                         help="trusted ABI-compatible prior CUDA extension for paired replay")
     args = parser.parse_args(argv)
@@ -239,7 +255,8 @@ def main(argv=None):
         torch.manual_seed(914)
         data = dict(device=torch.cuda.get_device_name(), torch=torch.__version__,
                     cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version(),
-                    fp32=True, tf32=False, rate=args.rate, pair=args.pair, coincident=args.coincident, target_duty=args.duty, seed=914, graph_calls=INNER,
+                    fp32=True, tf32=False, rate=args.rate, pair=args.pair, indexed=args.indexed,
+                    coincident=args.coincident, target_duty=args.duty, seed=914, graph_calls=INNER,
                     min_seconds=args.seconds, pairs=args.pairs,
                     static_graphics_bytes=board.gfx[1],
                     counter="nvmlDeviceGetTotalEnergyConsumption",
