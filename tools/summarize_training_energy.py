@@ -19,10 +19,18 @@ _SETTINGS = ("dataset", "model", "source_epoch", "device_index", "duty", "epochs
              "encoding", "gpu", "torch", "cupy", "dtype", "tf32", "protocol")
 
 
-def _verify(row, train):
+def _verify(row, train, graph=False):
     keys = ["samples", "batches", "seconds", "active_seconds", "energy_J"]
     if train:
-        keys.extend(("backward_ms", "update_ms", "peak_allocated_MiB"))
+        keys.append("peak_allocated_MiB")
+        if graph:
+            keys.append("step_ms")
+            if (row["graph_updates"] < 1 or row["eager_updates"] < 0
+                    or row["graph_updates"] + row["eager_updates"] != row["updates"]
+                    or "backward_ms" in row or "update_ms" in row):
+                raise ValueError("invalid graph update counters")
+        else:
+            keys.extend(("backward_ms", "update_ms"))
     if any(not isfinite(row[k]) or row[k] <= 0 for k in keys):
         raise ValueError("invalid energy or timing counters")
     if (row["updates"] != (row["batches"] if train else 0)
@@ -35,7 +43,7 @@ def _verify(row, train):
     return (row["samples"], row["batches"], digest)
 
 
-def _totals(epochs):
+def _totals(epochs, graph=False):
     tr = [e["train"] for e in epochs]
     val = [e["validation"] for e in epochs]
     samples = sum(x["samples"] for x in tr)
@@ -43,16 +51,25 @@ def _totals(epochs):
     elapsed = sum(x["seconds"] for x in tr)
     train_joules = sum(x["energy_J"] for x in tr)
     eval_joules = sum(x["energy_J"] for x in val)
+    timing = {}
+    if graph:
+        setup = tr[0]["graph_setup"]
+        if (any(not isfinite(setup[k]) or setup[k] < 0 for k in ("seconds", "energy_J"))
+                or any("graph_setup" in row for row in tr[1:])):
+            raise ValueError("invalid graph setup")
+        timing = dict(graph_updates=sum(x["graph_updates"] for x in tr),
+                      eager_updates=sum(x["eager_updates"] for x in tr), graph_setup=setup,
+                      step_images_s=1000 * samples / sum(x["step_ms"] for x in tr))
     return dict(train_samples=samples, updates=sum(x["updates"] for x in tr),
                 train_active_images_s=samples / active, train_wall_images_s=samples / elapsed,
                 active_fraction=active / elapsed,
-                backward_images_s=1000 * samples / sum(x["backward_ms"] for x in tr),
-                optimizer_ms_per_step=sum(x["update_ms"] for x in tr) / sum(x["updates"] for x in tr),
+                backward_images_s=None if graph else 1000 * samples / sum(x["backward_ms"] for x in tr),
+                optimizer_ms_per_step=None if graph else sum(x["update_ms"] for x in tr) / sum(x["updates"] for x in tr),
                 train_J=train_joules, train_mJ_per_image=1000 * train_joules / samples,
                 validation_J=eval_joules, total_J=train_joules + eval_joules,
                 peak_allocated_MiB=max(x["peak_allocated_MiB"] for x in tr),
                 validation_top1=[x["top1"] for x in val],
-                epoch_J=[x["total_J"] for x in epochs])
+                epoch_J=[x["total_J"] for x in epochs], **timing)
 
 
 def summarize(reports):
@@ -74,14 +91,14 @@ def summarize(reports):
                 raise ValueError("incomplete epoch sequence")
             signature = []
             for e in rows:
-                signature.append((_verify(e["train"], True), _verify(e["validation"], False)))
+                signature.append((_verify(e["train"], True, name == "graph_sgd"), _verify(e["validation"], False)))
                 if not isclose(e["total_J"], e["train"]["energy_J"] + e["validation"]["energy_J"]):
                     raise ValueError("energy total does not match phase counters")
             if expected is None:
                 expected = signature
             if signature != expected:
                 raise ValueError("unmatched input stream or batch sizes")
-            methods[name] = _totals(rows)
+            methods[name] = _totals(rows, name == "graph_sgd")
     if not methods:
         raise ValueError("no measurements")
     return dict(settings=settings, results=methods)

@@ -14,6 +14,34 @@ from .training_graph import (PackedTrainingGraph, _check_batch, _ClassifierAdapt
                              _pool_key, _profile_id)
 
 
+_POLICIES = ("eager", "graph", "sgd")
+_WARMUPS = 2
+_TIMED_STEPS = 5
+
+
+def _probe_limit():
+    # Trainer heuristic for *cold* probes only. Avoid spending at least
+    # half the requested update count just warming and timing candidates.
+    # This counts work, not wall time. It even ignores the extra captures.
+    return 2 * len(_POLICIES) * (_WARMUPS + _TIMED_STEPS)
+
+
+def _payback(report, selection_us, capture_us):
+    """Project step savings against eager, charging this invocation's overhead.
+
+    Once probes finish they are a sunk cost shared by all remaining choices.
+    Ranking still uses only the future rebuild. Report the wider cost here
+    so a measured replay gain cannot disguise an unprofitable short run.
+    """
+    row = report["chosen"]
+    gain = 0. if row["policy"] == "eager" else row.get("gain_us")
+    cost = selection_us + capture_us
+    report.update(selection_us=selection_us, live_capture_us=capture_us,
+                  total_break_even_steps=math.ceil(cost / gain) if gain and gain > 0 else None,
+                  projected_savings_us=(gain * report["expected_steps"] - cost
+                                        if gain is not None else None))
+
+
 def _rebuild_us(row):
     """Estimate one more capture, not a second cold compact-pool search."""
     total = row["setup_us"]
@@ -60,7 +88,7 @@ def _compare_eager(rows, expected_steps):
         margin = spread / math.sqrt(len(row["samples_us"]))
         setup = row.get("rebuild_us", row["setup_us"])
         net = gain - setup / expected_steps
-        row.update(paired_eager=paired, gain_after_setup_us=net, noise_margin_us=margin,
+        row.update(paired_eager=paired, gain_us=gain, gain_after_setup_us=net, noise_margin_us=margin,
                    break_even_steps=math.ceil(setup / gain) if gain > 0 else None,
                    reliable_gain=net > margin)
 
@@ -109,16 +137,20 @@ def _rescore(previous, key, expected_steps, repeats, budget):
     try:
         rows = copy.deepcopy(previous["candidates"])
         groups = previous["timing_groups"]
-        if ([r["policy"] for r in rows] != ["eager", "graph", "sgd"]
-                or previous["repeats"] < repeats):
+        if (tuple(r["policy"] for r in rows) != _POLICIES
+                or type(previous["repeats"]) is not int or previous["repeats"] < repeats
+                or sorted(p for group in groups for p in group) != sorted(_POLICIES)):
             return None
         for r in rows:
             samples = r["samples_us"]
             setup = r["setup_us"]
-            if (len(samples) != previous["repeats"] or r["policy"] not in groups[r["timing_group"]]
+            group = r["timing_group"]
+            if (type(group) is not int or not 0 <= group < len(groups)
+                    or len(samples) != previous["repeats"] or r["policy"] not in groups[group]
                     or type(r["peak_bytes"]) is not int or r["peak_bytes"] < 0
-                    or not math.isfinite(setup) or setup < 0
-                    or any(not math.isfinite(t) or t <= 0 for t in samples)):
+                    or type(setup) not in (int, float) or not math.isfinite(setup) or setup < 0
+                    or any(type(t) not in (int, float) or not math.isfinite(t) or t <= 0
+                           for t in samples)):
                 return None
             mid = median(samples)
             r.pop("reliable_gain", None)
@@ -129,8 +161,36 @@ def _rescore(previous, key, expected_steps, repeats, budget):
         chosen, fits = _select(rows, budget)
     except (KeyError, IndexError, TypeError, ValueError, OverflowError):
         return None
-    return dict(previous, expected_steps=expected_steps, candidates=rows,
-                chosen=chosen, fits_budget=fits, reused=True)
+    result = dict(previous, expected_steps=expected_steps, candidates=rows,
+                  chosen=chosen, fits_budget=fits, reused=True)
+    # Training-only setup measurements belong to the previous invocation.
+    for key in ("selection_us", "live_capture_us", "projected_savings_us", "total_break_even_steps"):
+        result.pop(key, None)
+    return result
+
+
+def _reusable(previous, profile, expected_steps, repeats, budget):
+    cached = _rescore(previous, profile, expected_steps, repeats, budget)
+    # Re-score without binding any checkpoint pointers. Free memory on a
+    # shared GPU can change even when the allocator and device match.
+    if cached is not None and cached["chosen"]["peak_bytes"] <= torch.cuda.mem_get_info()[0]:
+        return cached
+
+
+def _reuse_or_defer(model, optimizer, x, dtype, compact_pool, previous, steps):
+    """Use matching measurements even on short runs. Never profile a miss."""
+    start = perf_counter_ns()
+    if isinstance(previous, dict) and previous.get("profile"):
+        with torch.cuda.device(x.device):
+            profile = _execution_key(model, optimizer, x, dtype, compact_pool)
+            cached = _reusable(previous, profile, steps, min(_TIMED_STEPS, max(2, steps)), None)
+            if cached is not None:
+                cached["calibration_us"] = (perf_counter_ns() - start) * .001
+                return cached
+    return dict(version=1, profile=None, reused=False, expected_steps=steps,
+                budget_bytes=None, fits_budget=True, chosen=dict(policy="eager"),
+                candidates=[], rejected=[], timing_groups=[], repeats=0,
+                calibration_us=0., skipped="short_horizon", probe_limit=_probe_limit())
 
 
 def _prepare(model, optimizer, x, y, policy, amp_dtype, compact_pool):
@@ -168,7 +228,7 @@ def _prepare(model, optimizer, x, y, policy, amp_dtype, compact_pool):
                     raise FloatingPointError("nonfinite calibration loss")
                 opt.step()
 
-    for _ in range(2):
+    for _ in range(_WARMUPS):
         step()
     torch.cuda.synchronize()
     peak = torch.cuda.max_memory_allocated() - alloc
@@ -223,7 +283,7 @@ def _profile(model, optimizer, example, labels, amp_dtype, repeats, expected_ste
         gc.collect()
         torch.cuda.empty_cache()
 
-    for policy in ("eager", "graph", "sgd"):
+    for policy in _POLICIES:
         if probes:
             # Budgeted and low-headroom probes run in isolation. A graph's
             # private pool cannot be reclaimed while its runner is alive.
@@ -247,8 +307,8 @@ def _profile(model, optimizer, example, labels, amp_dtype, repeats, expected_ste
 
 @torch.enable_grad()
 def calibrate_training_graph(model, optimizer, example, labels, *, amp_dtype=None,
-                             expected_steps=1000, repeats=5, memory_budget_bytes=None, compact_pool=False,
-                             previous=None):
+                             expected_steps=1000, repeats=_TIMED_STEPS, memory_budget_bytes=None,
+                             compact_pool=False, previous=None):
     """Estimate eager, graph and graph with SGD costs on independent copies.
 
     Run after choosing the activation-replay/ADD schedule. This synchronizes
@@ -264,6 +324,9 @@ def calibrate_training_graph(model, optimizer, example, labels, *, amp_dtype=Non
     setup_us includes the full probe. rebuild_us estimates the next capture
     excluding any one-time pool size search. Supply the chosen candidate's
     pool_plan to PackedTrainingGraph when restoring from another process.
+    Calling this function explicitly always probes on a cache miss. The
+    Trainer can bypass cold probes for short runs. Its payback estimate
+    also charges calibration and actual capture on the live model.
     Short runs use at most max(2, expected_steps) timed samples per policy.
     Pass a previous report to rescore matching measurements for a new
     horizon without profiling again. Omit it when GPU contention changes.
@@ -289,10 +352,8 @@ def calibrate_training_graph(model, optimizer, example, labels, *, amp_dtype=Non
         if torch.cuda.is_current_stream_capturing():
             raise RuntimeError("calibrate outside CUDA capture")
         profile = _execution_key(model, optimizer, example, amp_dtype, compact_pool)
-        cached = _rescore(previous, profile, expected_steps, repeats, memory_budget_bytes)
-        # A formerly viable capture may now exceed the free memory of
-        # a shared GPU. Retry normal profiling instead of trusting it.
-        if cached is not None and cached["chosen"]["peak_bytes"] <= torch.cuda.mem_get_info()[0]:
+        cached = _reusable(previous, profile, expected_steps, repeats, memory_budget_bytes)
+        if cached is not None:
             cached["calibration_us"] = (perf_counter_ns() - start) * .001
             return cached
         args = model, optimizer, example, labels, amp_dtype, repeats, expected_steps, compact_pool
@@ -367,7 +428,7 @@ class _ExecutionMonitor:
         # intentionally a heuristic, not a promise of speedup.
         # A checkpoint rescore reports only cache lookup time. Include
         # the measured captures and repeated updates in that case.
-        probes = sum(r["setup_us"] + (2 + report["repeats"]) * r["median_us"]
+        probes = sum(r["setup_us"] + (_WARMUPS + report["repeats"]) * r["median_us"]
                      for r in report["candidates"])
         cost = max(report["calibration_us"], probes) + max(r["setup_us"] for r in report["candidates"])
         self.pending = (drift > max(.25 * baseline, 4 * chosen["mad_us"])

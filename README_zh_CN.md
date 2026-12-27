@@ -19,7 +19,7 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**训练实测**　[连续两轮与整卡能耗](#epoch) · [SEW-ADD 前向与反向](#partial) · [混合精度梯度](#readout) · [自定义训练图](#custom)
+**训练实测**　[训练图与整卡能耗](#epoch) · [卷积与反向传播](#partial) · [混合精度梯度](#readout) · [自定义训练图](#custom)
 
 <a id="start"></a>
 
@@ -142,12 +142,21 @@ print(run.evaluate()["eval"]["top1"])
 
 要捕获自定义训练图，请显式声明 `graph_safe=True`。要求输入形状固定、前向确定、全部参数以 FP32 参与训练，计算可选 FP32 或 BF16。模型应可深复制，序列状态只在前向内使用，BN 缓冲区地址保持固定。预检在副本上识别随机数调用、钩子和常见的状态修改。使用者仍需排除主机同步、Python 副作用和依赖数据的控制流。需要逐批重置内部状态或使用 FP16 时请用 eager。
 
+**什么情况下值得校准？** 训练器会先检查已有记录，再考虑剩余更新次数。没有可复用记录、剩余完整更新不超过 42 次时，`auto` 和 `dynamic` 默认直接走 eager。依据是 3 个候选各需要 2 次预热和 5 次计时，合计 21 次，至少相当于剩余工作量的一半。这是保守的经验规则。显式校准、重新测量或指定显存预算仍可触发探测。
+
+在 tiny SEW-ResNet 的 12 步训练中，跳过首次探测后，FP32 总耗时中位数从 **281 降至 99 毫秒**，BF16 从 **299 降至 109 毫秒**。固定 eager 分别耗时 102 和 106 毫秒。三种策略最后都用 eager。合成数据为 48 张训练、16 张验证，T=2、N=16，计时含 4 轮训练、验证和写检查点。轮换顺序实测 3 次，模型、优化器、调度器和受检随机状态一致。完成实测后，`execution_calibration` 会列出决策时间、实际捕获时间及预计收回开销所需的更新次数。
+
+```bash
+python -m tools.probe_training_payback --epochs 4 --rounds 3 --amp off
+python -m tools.probe_training_payback --epochs 4 --rounds 3 --amp bf16
+```
+
 <details>
-<summary>自定义网络如何选择训练图</summary>
+<summary>P12.4 自定义网络训练图校准实测</summary>
 
 ![示例网络的单步耗时、准备成本与显存峰值](docs/research/custom-graphs-zh.svg)
 
-`graph_policy="auto"` 在副本上实测 eager、计算图、包含 SGD 的计算图。已声明图安全的自定义网络也可以单独传 `calibrate=True` 来选择执行方式。各层实现由构造函数指定。用 `"dynamic"` 在持续变慢后重新评估，或用 `"graph"`、`"sgd"` 指定捕获方式。可在每轮回调的 `row["execution_calibration"]` 查看记录。验证和不足一批的尾批始终走 eager。
+`graph_policy="auto"` 可以在副本上实测 eager、计算图、包含 SGD 的计算图。已声明图安全的自定义网络也可以单独传 `calibrate=True` 来选择执行方式。各层实现由构造函数指定。用 `"dynamic"` 在持续变慢后重新评估，或用 `"graph"`、`"sgd"` 指定捕获方式。可在每轮回调的 `row["execution_calibration"]` 查看记录。验证和不足一批的尾批始终走 eager。
 
 上面的示例网络使用 57 张合成训练图和 7 张验证图，T=2，N=16，开启确定性 cuDNN 和紧凑图池。计划训练 12 轮时有 36 个完整批次，两种精度都选 eager。80 轮有 240 个完整批次，两种精度都选含 SGD 的图。FP32 单步中位数从 **892 降至 240 微秒**。完整校准耗时 **141 毫秒**，被选方案的图准备耗时 43 毫秒。单步数据不含准备、加载与编码，整次任务能否加速还要计入这些成本。图中显存取每次探测期间已分配与已预留显存峰值增量的较大值。
 
@@ -194,6 +203,43 @@ print(run.evaluate()["eval"]["top1"])
 </details>
 
 <a id="epoch"></a>
+
+### 捕获 SGD 能让整轮训练更快吗？
+
+![训练吞吐、限载后的实际吞吐和计入验证的整卡能耗](docs/research/training-graph-energy-zh.svg)
+
+这次 CIFAR-10 实测中，**eager 比捕获 SGD 的图更快**。相对上一版位打包实现，新版 eager 的反向吞吐提高 **2.2%**，活跃训练吞吐下降 0.8%。SpikingJelly CuPy 的吞吐最高，能耗最低。图回放比新版 eager 少用 0.20 kJ，计入初始化后只少 0.10 kJ。每种实现只跑一次，无法据此判断稳定的能耗或准确率优势。
+
+| 实现 | 活跃训练（张/秒） | 反向（张/秒） | 分配峰值（MiB） | 训练及验证（kJ） | 验证 top-1 |
+|:--|--:|--:|--:|--:|--:|
+| PyTorch | 750 | 1263 | 2829 | 28.19 | 79.12% |
+| SpikingJelly torch | 716 | 1186 | 3279 | 30.94 | 78.82% |
+| SpikingJelly CuPy | 998 | 1884 | 2966 | 27.45 | 78.66% |
+| SNNGrow · 14ad843 | 964 | 1584 | 1398 | 27.95 | 78.64% |
+| SNNGrow · eager | 956 | 1619 | 1398 | 27.89 | 78.90% |
+| SNNGrow · graph + SGD | 939 | — | 372 | 27.69 | 78.80% |
+
+<details>
+<summary>训练图显存、计时边界与复现</summary>
+
+**训练图显存需结合两项读数判断。** 表中是训练阶段 PyTorch 活跃分配峰值，不含捕获过程，图池还会保留显存用于复用。按约一秒一次的整卡采样，相对空闲时可用显存，**训练图最多减少 2,288 MiB，eager 减少 2,292 MiB**。采样可能遗漏瞬时峰值，单看 372 MiB 会高估节省量。
+
+各组从同一个 SEW-ResNet18 ADD 检查点（第 95 轮，种子 2026）开始微调一轮。独立初始化 SGD，动量 0.9，权重衰减 0.0005。训练和验证脉冲哈希均一致。FP32、关闭 TF32，T=4、N=64。训练图回放 703 步，最后 8 个样本和验证用 eager。图模式下合并计时的 CUDA 训练步为 1,095 张/秒，无法独立计时反向。
+
+活跃吞吐包含加载、编码、传输、输入校验、指标统计和参数更新，排除主动限载等待。NVML 整卡能耗包含限载等待及验证，排除预热、阶段间降温和初始化。图初始化另需 **0.509 秒、105.8 焦耳**，加上这部分共 **27.79 kJ**。六次运行的采样最高温度为 66°C。每次运行使用新输出文件，上版位打包数据来自 `14ad843` 的 `saved`。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 0 \
+  --resume runs/c10/best.pt --data ./data --batch-size 64 --bn-mode torch \
+  --add-backend ordered --epochs 1 --duty .40 --lr .001 --output graph.json \
+  --methods torch sj_cupy sj_torch saved graph_sgd
+python -m tools.summarize_training_energy graph.json --output totals.json
+```
+
+</details>
+
+<details>
+<summary>此前的单轮与连续两轮评测</summary>
 
 ### SEW-ResNet18 连续两轮微调
 
@@ -271,6 +317,8 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 
 
 </details>
 
+</details>
+
 <a id="power"></a>
 
 ### 固定形状推理的吞吐与每张能耗
@@ -310,6 +358,47 @@ print(runner.add_profile)
 
 <a id="partial"></a>
 
+### 位打包卷积与 cuDNN 还有多少差距？
+
+![四种发放率下单、双、三路独立脉冲卷积的延迟](docs/research/cifar-firing-zh.svg)
+
+**发放率 80%** 时，相对 `14ad843`，单、双、三路配对延迟降幅的中位数分别为 **6.4%、2.6%、7.8%**。相对 cuDNN 的耗时倍数中位数分别从 1.21 降到 **1.13**、从 2.24 降到 **2.18**、从 1.95 降到 **1.80**。稠密对照从预先求和的数值输入开始计时，位打包卷积直接读取各路单比特脉冲。双路的差距仍最大。
+
+单路卷积用一次 warp 投票筛出活跃通道，复用卷积位置对应的位选择器。有序 ADD 在整个 warp 的各重叠平面都有工作时统一选择执行路径，在寄存器中用带谓词的 FP32 加法逐次累加重合脉冲。33 组新旧输出完全一致，另有 72 组跨精度检查逐位相同。
+
+![高发放率卷积的活跃耗时、平均功率和单次能耗](docs/research/firing-energy-zh.svg)
+
+单路能耗已接近预备好输入的 cuDNN。三路活跃耗时从 593 降至 546 微秒，整卡平均功率从 176 升至 195 瓦。新版双路能耗范围为 343–437 mJ，与旧版的 361–459 mJ 重叠。这四轮测量尚不能证明双路或三路节能。
+
+<details>
+<summary>发放率影响、算子能耗及复现方法</summary>
+
+20% 发放率的三路回退 5.5%，0.1% 的单路回退 5.0%。80% 发放率的单路也有一个种子慢于上版。图中各列分别取中位数，正文的百分比和倍数先配对再取中位数。每个种子按 CUDA Event 交替测量 19 轮，每轮调用 3 次。80% 使用种子 918、1918、2918，其他发放率用 918。80% 的种子 918 先测 64 帧再测 128 帧，便于复现随机输入。RTX 3090、FP32、关闭 TF32，T×N=128。3×3 卷积有 64 个输入通道，步长 1 时输出 64 通道，步长 2 时输出 128 通道。
+
+80% 发放率下，整卡能耗以 mJ/次计（上版 → 新版 / 预备好输入的 cuDNN）。单路 **232.4 → 192.0 / 191.9**，双路 **380.9 → 381.9 / 192.0**，三路 **296.2 → 302.7 / 161.4**。本次多路卷积提速没有带来节能。能耗实验独立进行，种子 914，CUDA Graph 限载回放四轮配对，目标占空比 36%，NVML 读数未扣除空闲功耗。
+
+配对计时可加 `--baseline` 指向从 `14ad843` 编译、可信且 ABI 兼容的扩展，同时加 `--baseline-ordered`。能耗对照只加 `--baseline`。
+
+```bash
+python -m tools.benchmark_cifar_tiles --ordered --wide-only --include-single \
+  --batches 64 128 --seed 918 --rate .8 --repeats 19 --inner 3 --output high-rate.json
+CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
+  --streams 1 2 3 --batches 128 --rate .8 --pairs 4 --seconds .6 --duty .36 --output board.json
+```
+
+</details>
+
+### 卷积权重梯度加速了多少？
+
+![CIFAR 后几层的单路卷积权重梯度耗时](docs/research/small-map-backward-zh.svg)
+
+8×8、步长 1 时，每个线程在 CUTLASS 寄存器分块中让四个输入通道复用同一组输出梯度，读取三行位打包数据，按卷积位置取位。步长 2 和 4×4 的路径按批量调整循环展开。16×16 和 32×32 的试验未取得加速，保留原实现。部分 1×1 卷积等实值输入梯度仍用 cuBLAS 计算。
+
+发放率 1%、6%、80%，总帧数 16、64、128、256。与 `14ad843` 相比，8×8 步长 1、8×8 步长 2、4×4 步长 1 的配对耗时降幅中位数分别为 **33.5%、6.7%、2.3%**。36 组单路权重梯度与旧版的 FP32 位表示全部相同，与 cuDNN 的最大绝对差为 4.03×10⁻⁵。256 帧、80% 发放率下，8×8 步长 1 仍需 944 微秒，cuDNN 为 509 微秒。可用 `python -m pytest -q tests/test_cifar_dw.py` 做正确性检查。
+
+<details>
+<summary>P9.17 部分重叠与 SEW-ADD 反向传播</summary>
+
 ### 部分重叠的位流可以共享哪些计算？
 
 ![双路和三路位打包卷积在部分共享、独立及完全相同输入下的前向耗时](docs/research/partial-overlap-zh.svg)
@@ -348,6 +437,8 @@ python -m pytest -q tests/test_sew_backward.py
 python -m tools.benchmark_cifar_tiles --operation dw --training-tiles --seed 917 \
   --batches 128 256 --rate .06 --inner 3 --repeats 19 --output gradients.json
 ```
+
+</details>
 
 </details>
 
@@ -474,6 +565,49 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 --
 
 <a id="readout"></a>
 
+### 原生 AMP 能保持相同的脉冲吗？
+
+![与位打包模型相比的阈值翻转和梯度分歧](docs/research/native-amp-zh.svg)
+
+每个后端共 32 批、**1,199,570,944 次阈值判断**。累加、BN、神经元和主权重梯度保留 FP32 后，相对位打包模型，PyTorch 的翻转从 14,164,177 降至 164,824，SpikingJelly torch 从 12,557,415 降至 164,824，SpikingJelly CuPy 从 13,232,727 降至 256,131。关闭 CuPy 神经元乘加融合后也降至 164,824。
+
+16×16 诊断在前半组全部消除翻转。后半组三种对照仍各有 **2,338 次翻转**，集中在 CIFAR-10 BF16 第 273 批，最早出现在 `layer3.0.second.cell`。分类预测全部一致，但最大梯度相对 L2 为 **0.0271**。严格核验可用全有序参考，本轮**零翻转**，最大梯度相对 L2 为 **1.205×10⁻⁶**。诊断结果不能保证原生 AMP 普遍等价。
+
+将诊断范围扩到 8×8 和 16×16 后，每个后端的 32 批都达到**零翻转，最大梯度相对 L2 小于 1.690×10⁻⁶**。扩大范围的决定用到了第 273 批。另测 CIFAR-10 BF16 第 277–280 批，两种范围均为零翻转。这四批未计入图表。
+
+<details>
+<summary>精度策略、诊断对照与复现步骤</summary>
+
+`dense_gate_conv2d` 是面向 PyTorch 对照和混合网络数值分支的**稠密参考算子**。保留原卷积形状，FP32 主权重先按 AMP 精度舍入，供前向和输入梯度使用。电流累加和主权重梯度保留 FP32。传入 FP32 张量，使用 FP32 的 BN 和神经元，对照时关闭 TF32。位打包层仍直接读取脉冲比特，参考算子不会替换它们。
+
+`--native-fp32` 在原生及有序结果之外增加上述对照。这里的 SpikingJelly CuPy 不支持原生 BF16 神经元，BF16 基线改用 FP32 神经元。单独的 CuPy 编译对照使用 `--fmad=false`。`--probe-small` 为 3×3 卷积增加两组局部关闭 cuDNN 的对照。第一组只处理 16×16 输入，第二组同时处理 8×8 和 16×16 输入，均保留原形状。第一组在第 269–272 批定位，以第 273–276 批复核。第二组是在检查第 273 批后补充的。`--require-aligned` 只检查有序参考路径。
+
+两个 CIFAR 检查点都要另测 `--amp bf16`。CIFAR-100 设为 `--add-backend auto`，对应更换权重和输出文件。固定权重、训练模式、普通 AMP 分类头，T=4、每批 16 张，不更新参数。相同验证图片分别测两种精度。分类改变指相对位打包模型的预测差异，梯度误差按取消缩放后的全网参数计算相对 L2。
+
+```python
+import torch
+from snngrow.experimental import dense_gate_conv2d
+
+x = torch.randn(4, 8, 16, 16, device="cuda")
+w = torch.randn(16, 8, 3, 3, device="cuda", requires_grad=True)
+with torch.autocast("cuda", dtype=torch.float16):
+    current = dense_gate_conv2d(x, w, padding=1)
+current.square().mean().backward()
+assert current.dtype == w.grad.dtype == torch.float32
+```
+
+```bash
+python -m tools.compare_cifar_thresholds --resume runs/c10/best.pt --data ./data \
+  --bn-mode torch --add-backend ordered --batch-size 16 --amp fp16 \
+  --skip 268 --max-eval-batches 276 --native-fp32 --probe-small \
+  --require-aligned 1e-5 --output c10-fp16.json
+```
+
+</details>
+
+<details>
+<summary>P10.16 及此前版本的 FP32 分类头与 PLIF 梯度</summary>
+
 ### 混合精度梯度在哪些条件下能对齐？
 
 内置网络用 `create_model("sew_resnet18", fp32_readout=True, device="cuda")`、`Trainer(..., fp32_readout=True)` 或命令行 `--fp32-readout`。自定义网络可将最后的 `nn.Linear` 换成 `snngrow.experimental.FP32Readout`。开启 autocast 时，池化后的分类头、logits 及分类头梯度使用 FP32。突触仍接收位打包输入，权重沿用混合精度策略。主参数须保留 FP32。旧检查点默认使用原有 autocast 行为。
@@ -542,6 +676,8 @@ python -m tools.compare_cifar_thresholds --resume runs/c10/best.pt --data ./data
   --bn-mode torch --add-backend ordered --batch-size 16 --amp fp16 \
   --skip 216 --max-eval-batches 244 --factorize --require-aligned 1e-5 --output thresholds.json
 ```
+
+</details>
 
 </details>
 
@@ -628,6 +764,10 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P12.5** · 复用训练策略，短任务跳过高成本探测，报告实际捕获和回本开销。
+- **P11.14** · 四通道复用输出梯度，增加包含 SGD 的整轮训练图评测。
+- **P10.17** · 在原生卷积布局下对照 AMP 与 FP32 累加策略，保持相同权重。
+- **P9.18** · 使用 warp 投票和带谓词的 FP32 加法优化高发放率卷积。
 - **P12.4** · 自定义位打包分类器支持显式启用训练图和自动校准。
 - **P11.13** · 优化 SEW-ADD 权重梯度，汇总匹配输入的多轮训练指标。
 - **P10.16** · 混合精度可选 FP32 分类头，分离分类头与整网梯度检查。
@@ -646,7 +786,7 @@ with torch.no_grad():
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
 
-在 RTX 3090 上（Python 3.9、PyTorch 2.7.1+cu118、CUDA Toolkit 11.7），源码和独立安装的 CUDA wheel 各通过 **2,310 项测试**。CPU wheel 通过 600 项、跳过 1,561 项。Windows CPU 专项通过 85 项、跳过 209 项。SM89 扩展已用 CUDA 11.8 编译，前文 RTX 4090 图表保留此前版本的实测结果。完整测试命令为 `python -m pytest -q tests`。
+在 RTX 3090 上（Python 3.9、PyTorch 2.7.1+cu118、CUDA Toolkit 11.7、SpikingJelly 0.0.0.0.14、CuPy 13.3.0），源码和独立安装的 CUDA wheel 各通过 **2,335 项测试**。CPU wheel 通过 610 项、跳过 1,531 项。Windows CPU 测试通过 609 项、跳过 1,532 项。SM89 扩展已用 CUDA 11.8 编译，前文 RTX 4090 图表保留此前版本的实测结果。完整测试命令为 `python -m pytest -q tests`。
 
 <a id="cite"></a>
 

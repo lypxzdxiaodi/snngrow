@@ -29,7 +29,9 @@ from torch.utils.data import DataLoader, Subset
 
 from snngrow.experimental import PackedResNet, PackedTrainingGraph, calibrate_training_graph
 from snngrow.experimental.encoding import encode_rate, encode_latency
-from snngrow.experimental.training_schedule import _ExecutionMonitor
+from snngrow.experimental.training_schedule import (
+    _ExecutionMonitor, _payback, _probe_limit, _reuse_or_defer,
+)
 from .registry import (_DEPTH, _RegisteredClassifier, _build_custom, _custom, _custom_config,
                        _custom_forward, _custom_state, _graph_safe, _load_custom, list_models)
 
@@ -79,12 +81,12 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     p.add_argument("--compact-pool", action=argparse.BooleanOptionalAction, default=False,
                    help="measure graph pool sizes during capture to reduce resident memory")
     p.add_argument("--reprofile-execution", action="store_true",
-                   help="ignore checkpoint execution timings and compact pool hints on resume")
+                   help="force automatic graph probes even on short runs and ignore saved timings")
     graph = p.add_mutually_exclusive_group()
     graph.add_argument("--training-graph", action=argparse.BooleanOptionalAction,
                        help="capture full batches, keeping SGD outside the graph")
     graph.add_argument("--graph-policy", choices=("eager", "graph", "sgd", "auto", "dynamic"),
-                       help="auto times training policies once, dynamic can recheck after sustained drift")
+                       help="auto probes if enough full updates remain, dynamic can recheck after drift")
     p.add_argument("--deterministic-cudnn", action=argparse.BooleanOptionalAction, default=False,
                    help="use deterministic cuDNN algorithms for spatial input gradients")
     p.add_argument("--memory-efficient", choices=("auto", "true", "false"), default="auto")
@@ -123,6 +125,9 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     if overrides:
         p.set_defaults(**overrides)
     a = p.parse_args(argv)
+    # An explicit probe request is local to this invocation. Resume may
+    # reuse the resulting measurements without repeating the search.
+    a.force_profile = initial.calibrate or a.reprofile_execution
     if initial.training_graph is not None:
         a.graph_policy = "graph" if initial.training_graph else "eager"
     elif a.graph_policy is None:
@@ -324,11 +329,14 @@ def _wait_for_cooling():
 class _GraphRunner:
     """Choose a full-batch policy after calibration, optionally monitoring drift."""
     def __init__(self, model, amp, policy="graph", expected_steps=1000, budget=None, compact_pool=False,
-                 previous=None, pool_plan=None):
+                 previous=None, pool_plan=None, *, force_profile=False):
         self.model = model
         self.dtype = torch.bfloat16 if amp == "bf16" else None
-        self.monitor = _ExecutionMonitor(expected_steps) if policy == "dynamic" else None
-        self.policy = "auto" if self.monitor else policy
+        self.policy = "auto" if policy == "dynamic" else policy
+        self.defer = (self.policy == "auto" and not force_profile and budget is None
+                      and expected_steps <= _probe_limit())
+        self.monitor = (_ExecutionMonitor(expected_steps)
+                        if policy == "dynamic" and not self.defer else None)
         self.expected_steps = expected_steps
         self.compact_pool = compact_pool
         self.budget = budget
@@ -337,7 +345,16 @@ class _GraphRunner:
         self.checked = False
 
     def prepare(self, optimizer, x, y):
-        if not self.checked and isinstance(self.model, _RegisteredClassifier):
+        deciding = self.policy == "auto" or (self.monitor is not None and self.monitor.pending)
+        if not deciding and (self.policy == "eager" or self.graph is not None):
+            return self.graph is not None
+        if deciding:
+            start = time.perf_counter_ns()
+        if deciding and self.defer:
+            self.report = _reuse_or_defer(self.model, optimizer, x, self.dtype, self.compact_pool,
+                                          self.previous, self.expected_steps)
+        if (not self.checked and isinstance(self.model, _RegisteredClassifier)
+                and (not self.defer or self.report["chosen"]["policy"] != "eager")):
             self.model.check_capture(x, y, self.dtype)
             self.checked = True
         if self.monitor and self.monitor.pending:
@@ -349,7 +366,7 @@ class _GraphRunner:
             self.expected_steps = self.monitor.remaining
             self.monitor.pending = False
             self.monitor.reprofiles += 1
-        if self.policy == "auto":
+        if self.policy == "auto" and not self.defer:
             try:
                 self.report = calibrate_training_graph(
                     self.model, optimizer, x, y, amp_dtype=self.dtype,
@@ -360,8 +377,12 @@ class _GraphRunner:
                     raise
                 # Only the optional probe failed. Retry the previously
                 # measured policy, never repeat a live training step.
+                self.report = dict(self.report, expected_steps=self.expected_steps,
+                                   calibration_us=0., reprofile_oom=True)
                 warnings.warn("Reprofiling ran out of memory. Keeping the previous policy.",
                               RuntimeWarning)
+        if deciding:
+            selected = time.perf_counter_ns()
             chosen = self.report["chosen"]
             self.policy = chosen["policy"]
             # A different horizon can switch eager/graph/SGD. Each measured
@@ -371,14 +392,19 @@ class _GraphRunner:
             if not self.report["fits_budget"]:
                 warnings.warn("No execution policy met the budget. Using the lowest measured peak.",
                               RuntimeWarning)
-        if self.policy == "eager":
-            return False
-        if self.graph is None:
+        if self.policy != "eager" and self.graph is None:
             options = {"optimizer": optimizer} if self.policy == "sgd" else {}
             if self.compact_pool:
                 options.update(compact_pool=True, pool_plan=self.pool_plan)
             self.graph = PackedTrainingGraph(self.model, x, y, amp_dtype=self.dtype, **options)
-        return True
+        if deciding and self.report.get("version") == 1:
+            capture_us = 0.
+            if self.graph is not None:
+                # Include pending warmup and buffer restoration once, never on replay.
+                torch.cuda.current_stream(x.device).synchronize()
+                capture_us = (time.perf_counter_ns() - selected) * .001
+            _payback(self.report, (selected - start) * .001, capture_us)
+        return self.graph is not None
 
 
 def _epoch(a, model, loader, encoder, *, optimizer=None, scaler=None, calibrate=False,
@@ -581,7 +607,8 @@ def _run(a, saved, *, verbose=True, model=None, on_epoch_end=None):
         training_graph = _GraphRunner(target, a.amp, a.graph_policy,
                                       max(1, (stop - completed) * full_batches),
                                       a.memory_budget_mib * 2**20 if a.memory_budget_mib else None,
-                                      a.compact_pool, execution, pool_plan)
+                                      a.compact_pool, execution, pool_plan,
+                                      force_profile=getattr(a, "force_profile", False))
     for epoch in range(completed + 1, stop + 1):
         updates = 0
         old_report = training_graph.report if training_graph else None

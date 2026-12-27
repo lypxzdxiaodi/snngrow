@@ -291,3 +291,49 @@ def test_ordered_mixed_stripes_and_channels(ext, dtype, terms, stride, oc):
         expected = ext.packed_terms_cuda(*args)
         actual = ext.packed_ordered_cuda(*args)
         assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("terms,stride,oc", [(2, 1, 64), (3, 2, 128)])
+def test_dense_ordered_dispatch_and_rounding(ext, dtype, terms, stride, oc):
+    # Every channel has a non-empty last plane and a disagreement in
+    # every row. Altering one channel must switch just its stripe to
+    # mixed dispatch. Include both horizontal edges and vertical halos.
+    shape = (64, 64, 32, 32)
+    gen = torch.Generator(device="cuda").manual_seed(918)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        masks = [torch.rand(shape, device="cuda", generator=gen) < .8 for _ in range(terms)]
+        for x in masks:
+            x[..., 0] = True
+            x[..., -1] = True
+        masks[-1][..., -1] = False
+        masks[-1][::2, 15, 7:17] = masks[0][::2, 15, 7:17]
+        if terms == 3:
+            masks[1][::2, 15, 7:17] = masks[0][::2, 15, 7:17]
+        packed = [ext.pack_cuda(x) for x in masks]
+        w = torch.randn(oc, 64, 3, 3, device="cuda", generator=gen).to(dtype)
+        # A scaled weight or a different accumulation order changes low bits.
+        w[:, 1::2] *= 64
+        args = packed, w, shape, (stride, stride), (1, 1), (1, 1), 1
+        target = ext.packed_terms_cuda(*args)
+        result = ext.packed_ordered_cuda(*args)
+        assert torch.equal(result.view(torch.int32), target.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_wide_single_matches_ordered_zero_residual(ext, dtype):
+    # Empty stripes, halo-only rows and edge bits share a warp ballot.
+    shape = (64, 64, 32, 32)
+    gen = torch.Generator(device="cuda").manual_seed(918)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        x = torch.rand(shape, device="cuda", generator=gen) < .8
+        x[::2] = False
+        x[::2, :, 4::8, 0] = True
+        x[::2, :, 3::8, -1] = True
+        spikes = ext.pack_cuda(x)
+        w = torch.randn(64, 64, 3, 3, device="cuda", generator=gen).to(dtype)
+        args = w, shape, (1, 1), (1, 1), (1, 1), 1
+        single = ext.packed_conv2d_cuda if dtype == torch.float32 else ext.packed_conv2d_amp_cuda
+        actual = single(spikes, *args)
+        target = ext.packed_terms_cuda([spikes, torch.zeros_like(spikes)], *args)
+        assert torch.equal(actual.view(torch.int32), target.view(torch.int32))

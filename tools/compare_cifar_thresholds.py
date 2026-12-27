@@ -16,6 +16,10 @@ recorded as unsupported and a separate FP32-neuron adapter is measured.
 --fp32-readout uses the same FP32 output projection for every backend and
 reports the isolated AMP head error on the same packed network's pooled
 features. Native rows in this mode keep native convolutions and neurons.
+--native-fp32 keeps unmodified native and ordered rows, adding FP32
+accumulation, BN, neurons and dWeight without changing AMP gate rounding,
+cuDNN geometry or the default SJ CuPy compiler flags. A dedicated separate
+control disables CuPy contraction.
 --factorize adds independent controls for cell and BN precision, master
 weights, gradient rounding, native convolution layout and SJ CuPy FMA.
 It includes --ablate-cupy. --repeat-plif reruns the ordered SJ CuPy
@@ -262,7 +266,7 @@ def _reference(model, name, x, labels, packed, expected, keys, *, policy, dtype,
 
 
 def _measure(model, models, spikes, labels, original, ablate, dtype, scale, factorize=False,
-             repeat_plif=False):
+             repeat_plif=False, *, native_fp32=False, probe_small=False):
     from spikingjelly.activation_based import functional
 
     @torch.no_grad()
@@ -295,7 +299,14 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
         rows["readout"] = _readout_deltas(model.fc, rates[0], labels, dtype, scale)
     mixed = dtype is not None
     multi = model.sew == "ADD" and model.add_backend != "counted"
-    for kind, policy, precise, cupy_only in _cases(ablate, factorize, mixed, multi):
+    cases = list(_cases(ablate, factorize, mixed, multi))
+    if native_fp32:
+        cases.extend([("native_fp32", "matched", False, False),
+                      ("native_fp32_no_fma", "matched", True, True)])
+    if probe_small:
+        cases.extend([("probe_16", "probe16", True, False),
+                      ("probe_8_16", "probe8_16", True, False)])
+    for kind, policy, precise, cupy_only in cases:
         rows[kind] = {}
         methods = ("sj_cupy",) if cupy_only else ("torch", "sj_torch", "sj_cupy")
         for backend in methods:
@@ -355,7 +366,8 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
                 decisions=sum(prod(t.shape) for t in expected.values()), **rows)
 
 
-def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_plif=False):
+def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_plif=False,
+             native_fp32=False, probe_small=False):
     model = PackedResNet(**train_cifar._model_config(cfg), backend="cuda")
     model.load_state_dict(state["model"], strict=True)
     model.cuda().train()
@@ -374,7 +386,8 @@ def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_pli
         digest.update(spikes.payload.cpu().numpy().tobytes())
         rows.append(dict(batch=i, samples=len(labels),
                          **_measure(model, models, spikes, labels.cuda(), buffers, ablate, dtype,
-                                    scale, factorize, repeat_plif)))
+                                    scale, factorize, repeat_plif,
+                                    native_fp32=native_fp32, probe_small=probe_small)))
     if len(rows) != cfg.max_eval_batches - skip:
         raise ValueError("requested range exceeds split")
     return dict(dataset=cfg.dataset, model=cfg.model, epoch=state["epoch"],
@@ -427,6 +440,11 @@ def main(argv=None):
     parser.add_argument("--loss-scale", type=float)
     parser.add_argument("--fp32-readout", action=argparse.BooleanOptionalAction, default=None,
                         help="keep classifier FP32 on all backends, isolate AMP readout gradients")
+    parser.add_argument("--native-fp32", action="store_true",
+                        help="also test FP32 accumulation and neurons on original cuDNN shapes")
+    parser.add_argument("--probe-small", action="store_true",
+                        help="compare bypassing cuDNN for 3x3 filters on 16x16 vs 16x16 and 8x8 "
+                             "diagnostic, with CuPy neuron FMA disabled (requires --native-fp32)")
     parser.add_argument("--skip", type=int, default=0)
     parser.add_argument("--repeat-plif", action="store_true",
                         help="repeat SJ CuPy PLIF backward with atomic and fixed block reductions")
@@ -438,6 +456,10 @@ def main(argv=None):
                         help="require zero flips, exact logits/BN and bounded relative gradient L2")
     options, rest = parser.parse_known_args(argv)
     dtype = {"off": None, "fp16": torch.float16, "bf16": torch.bfloat16}[options.amp]
+    if options.probe_small and not options.native_fp32:
+        parser.error("--probe-small requires --native-fp32")
+    if options.native_fp32 and dtype is None:
+        parser.error("--native-fp32 requires --amp fp16 or bf16")
     scale = options.loss_scale
     if scale is None:
         scale = 128. if dtype == torch.float16 else 1.
@@ -464,9 +486,23 @@ def main(argv=None):
         torch.backends.cuda.matmul.allow_tf32 = False
         with torch.backends.cudnn.flags(enabled=True, benchmark=False, deterministic=True, allow_tf32=False):
             report = _analyze(cfg, state, options.skip, options.ablate_cupy, dtype, scale,
-                              options.factorize, options.repeat_plif)
+                              options.factorize, options.repeat_plif, options.native_fp32,
+                              options.probe_small)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = previous
+    if options.native_fp32:
+        report["native_fp32_protocol"] = (
+            "Original cuDNN geometry. AMP gate rounding with FP32 accumulation, dWeight, "
+            "BN and neurons. Original SJ CuPy compiler flags except native_fp32_no_fma. "
+            "Unmodified native and aligned ordered controls retained. The strict alignment "
+            "threshold applies only to ordered.")
+    if options.probe_small:
+        report["probe_16_protocol"] = (
+            "Use native_fp32 for torch and SJ torch and native_fp32_no_fma for SJ CuPy. "
+            "Only 3x3 convolutions on 16x16 inputs bypass cuDNN. Diagnostic only, excluded "
+            "from the ordered alignment check.")
+        report["probe_8_16_protocol"] = (
+            "As probe_16, additionally bypass cuDNN for 3x3 convolutions on 8x8 inputs.")
     if getattr(cfg, "fp32_readout", False):
         report["readout_protocol"] = (
             "FP32 classifier on all backends. Compare autocast and FP32 heads against "

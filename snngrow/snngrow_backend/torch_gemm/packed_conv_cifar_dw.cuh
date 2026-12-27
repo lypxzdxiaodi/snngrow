@@ -70,39 +70,49 @@ void launch_same(const uint8_t* data, const float* grad, float* dw, Conv p, cuda
         reinterpret_cast<const Pixels<W / 8>*>(grad), dw, p);
 }
 
-// One lane holds four neighboring output derivatives on width 8. The
-// original strip reduction has only 16 live lanes per filter. Pack eight
-// independent filters into the CTA and reduce each in its own half warp.
+// One half warp visits the 16 four-pixel fragments of a full plane.
+// Each warp shares the same output channel across two four-input tiles.
 __global__ void plane8(const uint64_t* __restrict__ bits,
                        const Pixels<4>* __restrict__ grad, float* __restrict__ dw, Conv p) {
+    using Tile = cutlass::gemm::GemmShape<1, 4, 16>;
+    constexpr int inputs = Tile::kN;
+    static_assert(kThreads == 8 * Tile::kK);
     const int tid = threadIdx.x;
-    const int ic = blockIdx.x * 8 + tid / 16, oc = blockIdx.y;
-    const int y = (tid % 16) / 2, x = (tid % 2) * 4;
-    float acc[9] = {};
-    #pragma unroll 2
+    const int ic = blockIdx.x * 8 + (tid / Tile::kK % 2) * inputs;
+    const int oc = blockIdx.y * 4 + tid / (2 * Tile::kK);
+    const int y = (tid % 16) / 2;
+    float acc[inputs][9] = {};
+    #pragma unroll 4
     for (int n = 0; n < p.n; ++n) {
-        const uint64_t plane = bits[n * p.ci + ic];
         const auto g = grad[(n * p.co + oc) * 16 + (tid % 16)];
         #pragma unroll
-        for (int r = 0; r < 3; ++r) {
-            const int row = y + r - 1;
-            const unsigned line = unsigned(row) < 8u ? unsigned(plane >> (row * 8)) & 255u : 0u;
-            const unsigned gates = (line << 1) >> x;
+        for (int i = 0; i < inputs; ++i) {
+            const uint64_t plane = bits[n * p.ci + ic + i];
+            // Keep three rows in separate bytes. The top and bottom
+            // halos are zero-filled by the shifts. Drop horizontal spill.
+            const unsigned rows = y ? unsigned(plane >> ((y - 1) * 8)) : unsigned(plane) << 8;
+            const unsigned gates = (tid & 1) ? (rows >> 3) & 0x1f1f1fu
+                                             : (rows << 1) & 0x3e3e3eu;
             #pragma unroll
-            for (int s = 0; s < 3; ++s) {
+            for (int t = 0; t < 9; ++t) {
                 #pragma unroll
-                for (int j = 0; j < 4; ++j)
-                    if (gates & (1u << (j + s))) acc[r * 3 + s] += g.value[j];
+                for (int j = 0; j < 4; ++j) {
+                    if (gates & (1u << (8 * (t / 3) + t % 3 + j)))
+                        acc[i][t] += g.value[j];
+                }
             }
         }
     }
     #pragma unroll
-    for (int tap = 0; tap < 9; ++tap) {
-        float a = acc[tap];
+    for (int i = 0; i < inputs; ++i) {
         #pragma unroll
-        for (int d = 8; d; d >>= 1)
-            a += __shfl_down_sync(0xffffffffu, a, d, 16);
-        if (tid % 16 == 0) dw[(oc * p.ci + ic) * 9 + tap] = a;
+        for (int t = 0; t < 9; ++t) {
+            float a = acc[i][t];
+            #pragma unroll
+            for (int d = 8; d; d >>= 1)
+                a += __shfl_down_sync(0xffffffffu, a, d, 16);
+            if (tid % 16 == 0) dw[(oc * p.ci + ic + i) * 9 + t] = a;
+        }
     }
 }
 
@@ -215,7 +225,7 @@ __device__ __forceinline__ unsigned window(const uint8_t* bits, int plane, int p
     }
 }
 
-template <int W>
+template <int W, int Unroll>
 __global__ void small(const uint8_t* __restrict__ bits, const float* __restrict__ grad,
                       float* __restrict__ dw, Conv p) {
     using Tile = cutlass::gemm::GemmShape<4, 16, 8>;
@@ -223,7 +233,7 @@ __global__ void small(const uint8_t* __restrict__ bits, const float* __restrict_
     const int tid = threadIdx.x, lane = tid % 32, pos = tid % Tile::kN;
     const int ic = blockIdx.x, oc = blockIdx.y * Tile::kM;
     float acc[36] = {};
-    #pragma unroll 2
+    #pragma unroll Unroll
     for (int n = tid / Tile::kN; n < p.n; n += Tile::kK) {
         const unsigned mask = window<W>(bits, n * p.ci + ic, pos);
         float g[Tile::kM];
@@ -265,8 +275,15 @@ bool launch(const uint8_t* data, const float* grad, float* dw, Conv p) {
     const cudaStream_t stream = c10::cuda::getCurrentCUDAStream();
     if (p.kh == 3 && ((p.w == 4 && p.sy == 1) || (p.w == 8 && p.sy == 2))) {
         const dim3 grid(p.ci, p.co / 4);
-        if (p.w == 4) small<4><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
-        else small<8><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+        // A lane sees only one in eight images. Limit unrolling on
+        // short reductions, especially on the larger 4x4 filter grid.
+        if (p.w == 4) {
+            if (p.n <= 64) small<4, 1><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+            else small<4, 4><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+        } else {
+            if (p.n < 64) small<8, 1><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+            else small<8, 4><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+        }
     } else if (p.sy == 1 && p.kh == 3 && (p.w == 32 || p.w == 16) &&
         reinterpret_cast<uintptr_t>(grad) % alignof(Pixels<4>) == 0) {
         auto fn = p.w == 32 ? launch_same<32> : launch_same<16>;
@@ -276,7 +293,7 @@ bool launch(const uint8_t* data, const float* grad, float* dw, Conv p) {
         fn(data, grad, dw, p, stream);
     } else if (p.sy == 1 && p.kh == 3 && p.w == 8 &&
                reinterpret_cast<uintptr_t>(grad) % alignof(Pixels<4>) == 0) {
-        plane8<<<dim3(p.ci / 8, p.co), kThreads, 0, stream>>>(
+        plane8<<<dim3(p.ci / 8, p.co / 4), kThreads, 0, stream>>>(
             reinterpret_cast<const uint64_t*>(data), reinterpret_cast<const Pixels<4>*>(grad),
             dw, p);
     } else {

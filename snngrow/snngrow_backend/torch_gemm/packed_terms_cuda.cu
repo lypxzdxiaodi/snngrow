@@ -241,6 +241,51 @@ __device__ __forceinline__ unsigned classify_channels(
     return __ballot_sync(0xffffffffu, differences == 0);
 }
 
+// Keep the predicate and all eight FP32 accumulators in registers.
+// False gates leave the accumulator bits untouched, even for signed
+// zeros. Do not fold repeated terms into a single scaled weight.
+__device__ __forceinline__ void add_gated8(
+    float* sum, const Fragment<8>& f, unsigned mask, unsigned bit) {
+    asm("{ .reg .pred p; .reg .b32 b; and.b32 b, %16, %17; setp.ne.u32 p, b, 0; "
+        "@p add.rn.f32 %0, %0, %8;  @p add.rn.f32 %1, %1, %9; "
+        "@p add.rn.f32 %2, %2, %10; @p add.rn.f32 %3, %3, %11; "
+        "@p add.rn.f32 %4, %4, %12; @p add.rn.f32 %5, %5, %13; "
+        "@p add.rn.f32 %6, %6, %14; @p add.rn.f32 %7, %7, %15; }"
+        : "+f"(sum[0]), "+f"(sum[1]), "+f"(sum[2]), "+f"(sum[3]),
+          "+f"(sum[4]), "+f"(sum[5]), "+f"(sum[6]), "+f"(sum[7])
+        : "f"(f[0]), "f"(f[1]), "f"(f[2]), "f"(f[3]),
+          "f"(f[4]), "f"(f[5]), "f"(f[6]), "f"(f[7]), "r"(mask), "r"(bit));
+}
+
+template <int Active>
+__device__ __forceinline__ void add_pair_channel(
+    Fragment<8> (&sum)[4], const Fragment<8>* filter,
+    const unsigned (&tile)[2][32 * 34], int c, int y, int x) {
+    #pragma unroll
+    for (int r = 0; r < 3; ++r) {
+        unsigned masks[Active];
+        #pragma unroll
+        for (int t = 0; t < Active; ++t) masks[t] = tile[t][c * 34 + y + r];
+        #pragma unroll
+        for (int s = 0; s < 3; ++s) {
+            const auto f = filter[c * 9 + r * 3 + s];
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const unsigned tap = 1u << (j + s);
+                const unsigned bit = x ? tap << (x - 1) : tap >> 1;
+                if constexpr (Active == 1) {
+                    #pragma unroll
+                    for (int o = 0; o < 8; ++o)
+                        if (masks[0] & bit) sum[j][o] += f[o];
+                } else {
+                    #pragma unroll
+                    for (int t = 0; t < Active; ++t) add_gated8(&sum[j][0], f, masks[t], bit);
+                }
+            }
+        }
+    }
+}
+
 // Sharing one predicate must preserve each FP32 rounding step.
 template <int S, int Pixels, int Outputs, int Streams, int Size>
 __device__ __forceinline__ void tied_channel(
@@ -296,9 +341,7 @@ __device__ __forceinline__ void add_triple_channel(
                     #pragma unroll
                     for (int q = 0; q < 2; ++q) {
                         const auto f = filter[(q * 16 + c) * 9 + r * 3 + s];
-                        #pragma unroll
-                        for (int o = 0; o < 8; ++o)
-                            if (masks[t] & bit) sum[j][q * 8 + o] += f[o];
+                        add_gated8(&sum[j][q * 8], f, masks[t], bit);
                     }
                 }
             }
@@ -330,7 +373,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     // Keep four dense channels together even when the sparse-tile
     // shortcut prevents automatic unrolling of the outer loop.
     constexpr int group = Outputs == 16 ? 4 : 1;
-    constexpr int channel_unroll = (full || many) ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
+    constexpr int channel_unroll = many ? 2 : (Outputs == 16 ? 1 : (Outputs == 8 ? 4 : 2));
     // A 1x1 projection reads only the selected rows. Overlapping 3x3
     // windows consume one shared strip instead of one patch per output.
     constexpr int lines = K == 1 ? Height : (Height - 1) * S + K;
@@ -470,9 +513,21 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             __syncthreads();
         }
         unsigned tied = 0, planes = 0;
-        if constexpr (full || triple)
-            tied = classify_channels<S>(tile, planes);
         if constexpr (full || triple) {
+            tied = classify_channels<S>(tile, planes);
+            // All channels require every plane and none are tied. Dispatch
+            // once per warp, avoiding two or three tests per input channel.
+            // The gates themselves remain exact for every output position.
+            if (tied == 0 && planes == 0xffffffffu) {
+                #pragma unroll 2
+                for (int c = 0; c < chunk; ++c) {
+                    if constexpr (triple)
+                        add_triple_channel<3>(sum, filter, tile, c, y, x);
+                    else
+                        add_pair_channel<2>(sum, filter, tile, c, y, x);
+                }
+                continue;
+            }
             // Keep the larger unrolled loop when this whole warp is tied.
             // Mixed stripes take the per-channel decisions below.
             if (tied == 0xffffffffu) {
@@ -496,44 +551,22 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 else
                     add_triple_channel<1>(sum, filter, tile, c, y, x);
             }
+        } else if constexpr (full) {
+            #pragma unroll 2
+            for (int c = 0; c < chunk; ++c) {
+                if (tied & (1u << c))
+                    tied_channel<S>(sum, filter, tile, c, y, x);
+                else if (planes & (1u << c))
+                    add_pair_channel<2>(sum, filter, tile, c, y, x);
+                else
+                    add_pair_channel<1>(sum, filter, tile, c, y, x);
+            }
         } else {
             #pragma unroll channel_unroll
             for (int first = 0; first < chunk; first += group) {
                 #pragma unroll
                 for (int channel = 0; channel < group; ++channel) {
                     const int c = first + channel;
-                    if constexpr (full) {
-                        if (tied & (1u << c)) {
-                            tied_channel<S>(sum, filter, tile, c, y, x);
-                            continue;
-                        }
-                        // All lanes in this warp consume the same input channel.
-                        // If the three rows have no overlap in any lane, only
-                        // the first bit plane can contribute to this channel.
-                        const int top = c * lines + y * S;
-                        if (!(planes & (1u << c))) {
-                            #pragma unroll
-                            for (int r = 0; r < K; ++r) {
-                                const unsigned bits = tile[0][top + r];
-                                #pragma unroll
-                                for (int s = 0; s < K; ++s) {
-                                    #pragma unroll
-                                    for (int q = 0; q < packs; ++q) {
-                                        const auto f = filter[(q * chunk + c) * taps + r * K + s];
-                                        #pragma unroll
-                                        for (int j = 0; j < Pixels; ++j) {
-                                            const unsigned tap = 1u << (j * S + s);
-                                            const unsigned bit = x ? tap << (x - 1) : tap >> 1;
-                                            #pragma unroll
-                                            for (int o = 0; o < fragment; ++o)
-                                                if (bits & bit) sum[j][q * fragment + o] += f[o];
-                                        }
-                                    }
-                                }
-                            }
-                            continue;
-                        }
-                    }
                     #pragma unroll
                     for (int r = 0; r < K; ++r) {
                         const int i = c * lines + (K == 1 ? y : y * S + r);

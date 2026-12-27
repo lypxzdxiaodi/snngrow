@@ -160,6 +160,8 @@ def main():
                              "Require identical FP32 bits when a prior extension is supplied")
     parser.add_argument("--wide-only", action="store_true",
                         help="only test the two 32x32 multi-stream spatial convolutions")
+    parser.add_argument("--include-single", action="store_true",
+                        help="also benchmark the 64-to-64 single-stream control with --wide-only")
     parser.add_argument("--rate", type=float, default=.2)
     pattern = parser.add_mutually_exclusive_group()
     pattern.add_argument("--coincident", action="store_true",
@@ -185,6 +187,8 @@ def main():
         parser.error("--ordered and --counted only affect forward")
     if min(args.inner, args.repeats, *args.batches) < 1 or not 0 <= args.rate <= 1:
         parser.error("expected positive iteration counts, batch sizes and rate in [0,1]")
+    if args.include_single and (not args.wide_only or args.many_streams):
+        parser.error("--include-single requires --wide-only without --many-streams")
     if not (0 <= args.shared_channels < 16 and 0 <= args.shared_rows < 32):
         parser.error("partial masks require 0-15 shared channels or 0-31 shared rows")
     if (args.shared_channels or args.shared_rows) and (not args.wide_only or args.many_streams):
@@ -207,8 +211,13 @@ def main():
                  for stride in (1, 2) for n in (3, 4, 6, 8)]
     if args.training_tiles:
         specs = [s for s in specs if s[0] >= 8 and s[3] in (2, 3)]
+    if args.include_single:
+        # Run last so toggling this control never changes an earlier
+        # multi-stream input or its weights for the first batch.
+        specs.append((32, 64, 64, 1, 3, 1))
     runs = [case(args, b, spec, baseline) for b in args.batches for spec in specs]
     report = dict(batch="T*N", rate=args.rate, coincident=args.coincident, seed=args.seed, dtype="FP32", tf32=False,
+                  include_single=args.include_single,
                   shared_channels=args.shared_channels, shared_rows=args.shared_rows,
                   training_tiles=args.training_tiles, operation=args.operation,
                   ordered=args.ordered, timing="interleaved with prepared operands",

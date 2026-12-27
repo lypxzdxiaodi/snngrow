@@ -37,3 +37,39 @@ class FP32Readout(torch.nn.Linear):
             raise TypeError("expected FP32, FP16 or BF16 numeric rates")
         with torch.autocast(input.device.type, enabled=False):
             return torch.nn.functional.linear(input.float(), self.weight, self.bias)
+
+
+class _GateWeight(torch.autograd.Function):
+    """Round for the gate and dInput only. Preserve the full master gradient."""
+    @staticmethod
+    def forward(ctx, w, dtype):
+        return w.to(dtype).float()
+
+    @staticmethod
+    def backward(ctx, dw):
+        return dw, None
+
+
+def dense_gate_conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
+    """Native-layout numerical reference for packed CUDA autocast.
+
+    This is a dense torch convolution for independent comparisons or dense
+    branches of hybrid models. It takes FP32 numeric inputs, never PackedSpikes.
+    Inside CUDA AMP, round the FP32 master for the gate and dInput only.
+    Keep currents and the gradient to the master in FP32. Follow directly
+    with FP32 BatchNorm and neuron parameters. The surrounding autocast
+    state and the caller's TF32, cuDNN and reduction settings are preserved.
+    Disable TF32 separately for full-precision comparisons. Per-tap addition
+    order and neuron FMA can still cause threshold flips.
+    """
+    if (not isinstance(input, torch.Tensor) or input.dtype != torch.float32
+            or weight.dtype != torch.float32 or (bias is not None and bias.dtype != torch.float32)):
+        raise TypeError("expected dense FP32 inputs and FP32 master parameters")
+    if input.is_cuda and torch.is_autocast_enabled():
+        dtype = (torch.get_autocast_dtype("cuda") if hasattr(torch, "get_autocast_dtype")
+                 else torch.get_autocast_gpu_dtype())
+        if dtype not in (torch.float16, torch.bfloat16):
+            raise TypeError("expected FP16 or BF16 CUDA autocast")
+        weight = _GateWeight.apply(weight, dtype)
+    with torch.autocast(input.device.type, enabled=False):
+        return torch.nn.functional.conv2d(input, weight, bias, stride, padding, dilation, groups)

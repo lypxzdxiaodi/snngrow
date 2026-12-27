@@ -10,6 +10,68 @@ from snngrow.experimental.training_schedule import _compare_eager, _measure, _re
 from snngrow.training import cifar as train_cifar
 
 
+def test_short_runs_skip_only_cold_unbudgeted_probes():
+    from snngrow.experimental.training_schedule import _probe_limit
+
+    for policy in ("auto", "dynamic"):
+        for steps in (1, _probe_limit()):
+            runner = train_cifar._GraphRunner(object(), "off", policy, expected_steps=steps)
+            assert not runner.prepare(None, None, None)
+            assert runner.policy == "eager" and runner.monitor is None
+            assert runner.report["skipped"] == "short_horizon"
+            assert runner.report["repeats"] == 0 and not runner.report["candidates"]
+            assert runner.report["expected_steps"] == steps
+            assert not runner.prepare(None, None, None)
+        for kwargs in ({"force_profile": True}, {"budget": 8192}):
+            assert not train_cifar._GraphRunner(object(), "off", policy, 1, **kwargs).defer
+        assert not train_cifar._GraphRunner(object(), "off", policy, _probe_limit() + 1).defer
+
+
+def test_payback_includes_selection_and_live_capture():
+    from snngrow.experimental.training_schedule import _payback
+
+    row = dict(policy="graph", gain_us=40.)
+    report = dict(chosen=row, expected_steps=10)
+    _payback(report, selection_us=800., capture_us=200.)
+    assert report["projected_savings_us"] == -600.
+    assert report["total_break_even_steps"] == 25
+    _payback(report, selection_us=10., capture_us=200.)
+    assert report["projected_savings_us"] == 190.
+    assert report["total_break_even_steps"] == 6
+    row["gain_us"] = -1.
+    _payback(report, selection_us=20., capture_us=200.)
+    assert report["total_break_even_steps"] is None
+
+
+def test_short_resume_recomputes_winner_and_checks_free_memory(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from snngrow.experimental import training_schedule as schedule
+
+    rows = [dict(policy=k, samples_us=[t] * 5, setup_us=setup, peak_bytes=m, timing_group=0)
+            for k, t, setup, m in (("eager", 100, 0, 500), ("graph", 50, 250, 600),
+                                    ("sgd", 60, 250, 550))]
+    report = dict(profile="key", version=1, candidates=rows, repeats=5, budget_bytes=None,
+                  timing_groups=[["eager", "graph", "sgd"]], chosen=rows[2])
+    monkeypatch.setattr(schedule, "_execution_key", lambda *args: "key")
+    monkeypatch.setattr(torch.cuda, "device", lambda *args: nullcontext())
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (1024, 2048))
+
+    def run(prior, steps=20):
+        return schedule._reuse_or_defer(None, None, SimpleNamespace(device=0),
+                                        None, False, prior, steps)
+
+    assert run(report)["chosen"]["policy"] == "graph"
+    assert run(report, 1)["chosen"]["policy"] == "eager"
+    assert run(report, 1)["reused"]
+    for invalid in (dict(report, profile="different"), dict(report, budget_bytes=1),
+                    dict(report, timing_groups=[["eager", "graph", "sgd", "eager"]])):
+        assert run(invalid)["skipped"] == "short_horizon"
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (599, 2048))
+    assert not run(report)["reused"]
+    assert run(report)["candidates"] == []
+
+
 def test_graph_budget_and_setup_cost():
     rows = [dict(policy=k, peak_bytes=m, estimated_step_us=t)
             for k, m, t in (("graph", 240, 47), ("sgd", 280, 46.5), ("eager", 150, 60))]
@@ -192,7 +254,8 @@ def test_execution_resume_keeps_tail_and_scheduler(tmp_path, policy):
              "--max-eval-batches", "1", "--seed", "214", "--lr", ".004"]
     train_cifar.main([*flags, "--output", str(tmp_path / "ref")])
     out = tmp_path / policy
-    first = train_cifar.main([*flags, "--graph-policy", policy, "--output", str(out),
+    force = ["--reprofile-execution"] if policy == "auto" else []
+    first = train_cifar.main([*flags, *force, "--graph-policy", policy, "--output", str(out),
                               "--stop-after", "1"])
     second = train_cifar.main(["--resume", str(out / "last.pt")])
     if policy == "auto":
@@ -276,7 +339,7 @@ def test_dynamic_full_windows_and_eager_tail(tmp_path):
     flags = ["--fake", "--device", "cuda", "--profile", "tiny", "--deterministic-cudnn",
              "--val-size", "29", "--batch-size", "2", "--steps", "2", "--epochs", "1",
              "--max-eval-batches", "1", "--seed", "216", "--lr", ".004",
-             "--graph-policy", "dynamic", "--output", str(tmp_path / "dynamic")]
+             "--graph-policy", "dynamic", "--reprofile-execution", "--output", str(tmp_path / "dynamic")]
     result = train_cifar.main(flags)
     metrics = result["train"]
     assert metrics["optimizer_steps"] == 18 and metrics["samples"] == 35

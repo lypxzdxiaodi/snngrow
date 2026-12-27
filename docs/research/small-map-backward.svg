@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 854" width="1100" height="854" role="img" aria-labelledby="title desc">
+<title id="title">Weight gradients for the smaller CIFAR feature maps</title><desc id="desc">RTX 3090   /   Single packed stream   /   3 × 3 convolution   /   80% firing   /   FP32, TF32 off</desc>
+<rect width="1100" height="854" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Weight gradients for the smaller CIFAR feature maps</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   Single packed stream   /   3 × 3 convolution   /   80% firing   /   FP32, TF32 off</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Frames</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Prior · µs</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Current · µs</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">cuDNN · µs</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">8 × 8   ·   stride 1</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">256 → 256 channels</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 16</text>
+<rect x="267" y="182" width="13.66" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">110.9</text>
+<rect x="531" y="182" width="9.54" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">77.5</text>
+<rect x="803" y="182" width="26.70" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">216.7</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 64</text>
+<rect x="267" y="222" width="46.21" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">375.1</text>
+<rect x="531" y="222" width="31.32" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">254.3</text>
+<rect x="803" y="222" width="30.52" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">247.7</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 128</text>
+<rect x="267" y="262" width="89.30" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">725.0</text>
+<rect x="531" y="262" width="59.58" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">483.7</text>
+<rect x="803" y="262" width="40.49" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">328.7</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 256</text>
+<rect x="267" y="302" width="176.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1428.8</text>
+<rect x="531" y="302" width="116.30" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">944.1</text>
+<rect x="803" y="302" width="62.72" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">509.2</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">8 × 8   ·   stride 2</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">256 → 512 channels</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 16</text>
+<rect x="267" y="396" width="15.85" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">128.7</text>
+<rect x="531" y="396" width="15.67" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">127.2</text>
+<rect x="803" y="396" width="22.58" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">183.3</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 64</text>
+<rect x="267" y="436" width="29.89" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">242.7</text>
+<rect x="531" y="436" width="27.92" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">226.6</text>
+<rect x="803" y="436" width="33.72" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">273.7</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 128</text>
+<rect x="267" y="476" width="48.10" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">390.5</text>
+<rect x="531" y="476" width="43.81" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">355.7</text>
+<rect x="803" y="476" width="49.91" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">405.2</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 256</text>
+<rect x="267" y="516" width="85.35" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">692.9</text>
+<rect x="531" y="516" width="78.08" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">633.9</text>
+<rect x="803" y="516" width="82.62" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">670.7</text>
+<rect x="28" y="558" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="583" font-weight="690" font-size="18" fill="#173148" text-anchor="start">4 × 4   ·   stride 1</text>
+<text x="1052" y="583" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">512 → 512 channels</text>
+<rect x="28" y="599" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="624" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 16</text>
+<rect x="267" y="610" width="29.56" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">240.0</text>
+<rect x="531" y="610" width="28.97" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">235.2</text>
+<rect x="803" y="610" width="34.13" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">277.1</text>
+<rect x="28" y="639" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="664" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 64</text>
+<rect x="267" y="650" width="54.49" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">442.4</text>
+<rect x="531" y="650" width="53.02" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">430.4</text>
+<rect x="803" y="650" width="39.27" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">318.8</text>
+<rect x="28" y="679" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="704" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 128</text>
+<rect x="267" y="690" width="88.25" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="704" font-weight="630" font-size="18" fill="#173148" text-anchor="end">716.5</text>
+<rect x="531" y="690" width="86.65" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="704" font-weight="630" font-size="18" fill="#173148" text-anchor="end">703.5</text>
+<rect x="803" y="690" width="48.98" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="704" font-weight="630" font-size="18" fill="#173148" text-anchor="end">397.7</text>
+<rect x="28" y="719" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="744" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">T × N = 256</text>
+<rect x="267" y="730" width="156.23" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="744" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1268.3</text>
+<rect x="531" y="730" width="153.38" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="744" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1245.2</text>
+<rect x="803" y="730" width="66.81" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="744" font-weight="630" font-size="18" fill="#173148" text-anchor="end">542.4</text>
+<text x="35" y="790" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Lower is better. All columns share one scale. Each value is a median of 19 interleaved CUDA Event rounds.</text>
+<text x="35" y="815" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Weight gradient only. cuDNN receives floating inputs. The two packed kernels read spike bits directly.</text>
+</g></svg>

@@ -5,7 +5,8 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 
     --resume runs/c10/best.pt --data ./data --batch-size 64 --output energy.json
 
 Start independent fine-tuning runs from the same weights with fresh SGD.
-No graph capture. Include data iteration, H2D, encoding, dense adaptation,
+Use --methods graph_sgd for packed capture with SGD on full batches.
+Include data iteration, H2D, encoding, dense adaptation,
 reset, CE, backward, SGD and metrics. Report validation separately. Setup,
 warmup and saving reports are excluded. No extrapolation to a 100-epoch job.
 """
@@ -18,7 +19,7 @@ import time
 import torch
 import torch.nn.functional as F
 
-from snngrow.experimental import PackedResNet
+from snngrow.experimental import PackedResNet, PackedTrainingGraph
 from . import compare_cifar, train_cifar
 from ._board_energy import cool
 from .benchmark_tile_energy import Board
@@ -40,7 +41,14 @@ def _aggregate(rows, elapsed, energy_mj, peak, training):
                   active_images_s=samples / active, peak_allocated_MiB=peak / 2**20,
                   loss=sum(r["loss"] * r["n"] for r in rows) / samples,
                   top1=100 * sum(r["correct"] for r in rows) / samples)
-    for stage in ("forward", "backward", "update") if training else ("forward",):
+    stages = ("forward", "backward", "update") if training else ("forward",)
+    if training and any("graph" in row for row in rows):
+        # Replay provides only the composite duration. Never present it
+        # as backward time, including when a short tail runs eagerly.
+        result["graph_updates"] = sum(row["graph"] for row in rows)
+        result["eager_updates"] = len(rows) - result["graph_updates"]
+        stages = ("step",)
+    for stage in stages:
         ms = sum(r[stage] for r in rows)
         if not math.isfinite(ms) or ms <= 0:
             raise ValueError("invalid CUDA event duration")
@@ -79,7 +87,25 @@ def _step(model, name, images, labels, cfg, rng, opt, events, probe=False):
         return row, spikes.payload
 
 
-def _phase(model, name, cfg, loader, rng, opt, board, duty, limit):
+def _graph_step(graph, model, name, images, labels, cfg, rng, opt, events):
+    if len(labels) != cfg.batch_size:
+        row, payload = _step(model, name, images, labels, cfg, rng, opt, events)
+        row["step"] = row["forward"] + row["backward"] + row["update"]
+        row["graph"] = False
+        return row, payload
+
+    labels = labels.cuda(non_blocking=True)
+    spikes = train_cifar._encode(cfg, images.cuda(non_blocking=True), rng)
+    events[0].record()
+    loss, logits = graph(spikes, labels)
+    events[1].record()
+    correct = (logits.argmax(1) == labels).sum()
+    torch.cuda.synchronize()
+    return dict(n=len(labels), loss=loss.item(), correct=correct.item(), graph=True,
+                step=events[0].elapsed_time(events[1])), spikes.payload
+
+
+def _phase(model, name, cfg, loader, rng, opt, board, duty, limit, graph=None):
     training = opt is not None
     model.train(training)
     events = [torch.cuda.Event(enable_timing=True) for _ in range(4)]
@@ -93,7 +119,10 @@ def _phase(model, name, cfg, loader, rng, opt, board, duty, limit):
     for batch in range(min(len(loader), limit or len(loader))):
         before = time.perf_counter()
         images, labels = next(it)
-        row, payload = _step(model, name, images, labels, cfg, rng, opt, events)
+        if graph is None:
+            row, payload = _step(model, name, images, labels, cfg, rng, opt, events)
+        else:
+            row, payload = _graph_step(graph, model, name, images, labels, cfg, rng, opt, events)
         # Audit the exact training input stream (and labels) across methods.
         digest.update(payload.cpu().numpy().tobytes())
         digest.update(labels.numpy().tobytes())
@@ -134,8 +163,25 @@ def _one(name, cfg, state, board, opts):
     for i in range(3):
         _step(model, name, images, labels, cfg, train_cifar._eval_rng(cfg), opt, events, i == 0)
         board.sample()
-    del model, opt, images, labels, events
+    del model, opt, events
     model, opt = fresh()
+    graph = None
+    if name == "graph_sgd":
+        # Capture from a disposable validation batch before resetting
+        # training RNGs. This leaves the sampled stream and SGD state intact.
+        if len(labels) != cfg.batch_size:
+            raise ValueError("capture needs a complete validation batch")
+        cool(board)
+        torch.cuda.synchronize()
+        initial = board.energy()
+        setup = time.perf_counter()
+        example = train_cifar._encode(cfg, images.cuda(), train_cifar._eval_rng(cfg))
+        graph = PackedTrainingGraph(model, example, labels.cuda(), optimizer=opt, compact_pool=True)
+        torch.cuda.synchronize()
+        setup = dict(seconds=time.perf_counter() - setup, energy_J=(board.energy() - initial) / 1000)
+        board.sample()
+        del example
+    del images, labels
     torch.random.default_generator.manual_seed(cfg.seed)
     torch.cuda.manual_seed(cfg.seed)
     shuffle = torch.Generator().manual_seed(cfg.seed + 1)
@@ -143,14 +189,21 @@ def _one(name, cfg, state, board, opts):
     train = train_cifar._loader(cfg, True, shuffle)
     report = []
     for _ in range(opts.epochs):
-        score = _phase(model, name, cfg, train, encoder, opt, board, opts.duty, opts.train_batches)
+        score = _phase(model, name, cfg, train, encoder, opt, board, opts.duty, opts.train_batches, graph)
+        if graph is not None:
+            if score["graph_updates"] == 0:
+                raise RuntimeError("training needs at least one full batch to measure graph replay")
+            if not report:
+                score["graph_setup"] = setup
+            if len(report) + 1 == opts.epochs:
+                graph = None
         opt.zero_grad(set_to_none=True)
         evaluation = _phase(model, name, cfg, val, train_cifar._eval_rng(cfg), None, board,
                             opts.duty, opts.eval_batches)
         report.append(dict(train=score, validation=evaluation,
                            total_J=score["energy_J"] + evaluation["energy_J"]))
         print(name, score["samples"], round(score["mJ_per_image"], 3),
-              round(score["backward_images_s"], 2), evaluation["top1"], board.peak, flush=True)
+              round(score["backward_images_s"], 2) if "backward_images_s" in score else "graph", evaluation["top1"], board.peak, flush=True)
     return report
 
 
@@ -170,7 +223,7 @@ def main(argv=None):
     parser.add_argument("--eval-batches", type=int, default=0)
     parser.add_argument("--lr", type=float, default=.001)
     parser.add_argument("--methods", nargs="+", default=["saved", "torch", "sj_torch", "sj_cupy"],
-                        choices=["torch", "sj_torch", "sj_cupy", "saved", "replay"])
+                        choices=["torch", "sj_torch", "sj_cupy", "saved", "replay", "graph_sgd"])
     opts, rest = parser.parse_known_args(argv)
     if (opts.device_index < 0 or not .1 <= opts.duty <= .75 or opts.epochs < 1
             or not math.isfinite(opts.lr) or opts.lr <= 0

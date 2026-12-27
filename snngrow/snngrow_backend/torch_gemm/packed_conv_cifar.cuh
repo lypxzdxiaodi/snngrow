@@ -83,18 +83,33 @@ __global__ void forward(const uint32_t* __restrict__ bits, const Scalar* __restr
         }
         __syncthreads();
         const Row* rows = reinterpret_cast<const Row*>(tile[sample]);
+        // The wide warp owns four adjacent rows. One lane examines
+        // the six padded input rows of each channel, including halos.
+        // One ballot covers all 32 channels of this K tile.
+        unsigned occupied = 0;
+        if constexpr (Wide) {
+            static_assert(chunk == 32 && T::output == 32);
+            const Row* stripe = rows + (tid % 32) * pitch + (tid / 32) * 4;
+            unsigned any = 0;
+            #pragma unroll
+            for (int r = 0; r < 6; ++r) any |= stripe[r];
+            occupied = __ballot_sync(0xffffffffu, any != 0);
+        }
         #pragma unroll unroll_channels
         for (int c = 0; c < chunk; ++c) {
             const Row* center = rows + c * pitch + y + int(Wide);
             const unsigned patch[] = {Wide || y ? unsigned(center[-1]) : 0u, unsigned(center[0]),
                                       Wide || y + 1 < W ? unsigned(center[1]) : 0u};
-            if (!__any_sync(0xffffffffu, (patch[0] | patch[1] | patch[2]) != 0)) continue;
+            if constexpr (Wide) {
+                if (!(occupied & (1u << c))) continue;
+            } else if (!__any_sync(0xffffffffu, (patch[0] | patch[1] | patch[2]) != 0)) continue;
             #pragma unroll
             for (int r = 0; r < 3; ++r) {
-                // Left halo is zero. Funnel shift retains column 31 on
-                // the right and never pulls a bit from an adjacent row.
+                // Whole 32-bit rows use lane-local tap selectors reused
+                // across the K loop. The left and right halos select zero.
+                // The other tiles keep the aligned row window.
                 const unsigned line = patch[r];
-                const unsigned gates = __funnelshift_r(line << 1, line >> 31, x);
+                const unsigned gates = Wide ? line : __funnelshift_r(line << 1, line >> 31, x);
                 #pragma unroll
                 for (int s = 0; s < 3; ++s) {
                     #pragma unroll
@@ -102,7 +117,9 @@ __global__ void forward(const uint32_t* __restrict__ bits, const Scalar* __restr
                         const Vec f = filter[l][c * 9 + r * 3 + s];
                         #pragma unroll
                         for (int j = 0; j < 4; ++j) {
-                            if (gates & (1u << (j * S + s))) {
+                            const unsigned tap = 1u << (j * S + s);
+                            const unsigned selector = Wide ? (x ? tap << (x - 1) : tap >> 1) : tap;
+                            if (gates & selector) {
                                 #pragma unroll
                                 for (int o = 0; o < Shape::kM; ++o) sum[l * Shape::kM + o][j] += f[o];
                             }

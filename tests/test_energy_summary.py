@@ -64,3 +64,36 @@ def test_reject_invalid_or_unmatched_epoch(field):
         b["duty"] = .3
     with pytest.raises(ValueError):
         summarize([a, b])
+
+
+def test_capture_and_eager_tail_have_only_composite_time():
+    from tools.benchmark_training_energy import _aggregate
+
+    rows = [dict(n=4, graph=True, step=3., active=.1, loss=1., correct=2),
+            dict(n=1, graph=False, step=2., active=.1, loss=1., correct=1)]
+    result = _aggregate(rows, .5, 1000, 2**20, True)
+    assert result["graph_updates"] == result["eager_updates"] == 1
+    assert result["step_images_s"] == 1000
+    assert not {"backward_ms", "update_ms", "forward_ms"}.intersection(result)
+
+
+def test_graph_setup_is_separate_and_not_double_counted():
+    data = fixture("graph_sgd")
+    a, b = data["results"]["graph_sgd"]
+    for row in (a["train"], b["train"]):
+        row.pop("backward_ms")
+        row.pop("update_ms")
+        row.update(graph_updates=1, eager_updates=1, step_ms=100.)
+    a["train"]["graph_setup"] = dict(seconds=.5, energy_J=2.)
+    stats = summarize([fixture("torch"), data])["results"]["graph_sgd"]
+    assert stats["total_J"] == 31 and stats["graph_setup"]["energy_J"] == 2
+    assert stats["graph_updates"] == stats["eager_updates"] == 2
+    assert stats["step_images_s"] == 35
+    assert stats["backward_images_s"] is stats["optimizer_ms_per_step"] is None
+    b["train"]["graph_setup"] = a["train"]["graph_setup"]
+    with pytest.raises(ValueError, match="setup"):
+        summarize([data])
+    del b["train"]["graph_setup"]
+    b["train"]["graph_updates"] = 2
+    with pytest.raises(ValueError, match="counters"):
+        summarize([data])

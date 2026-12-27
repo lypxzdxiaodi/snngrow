@@ -105,7 +105,7 @@ def overlap_stats(counts, terms):
     Report the same geometry for all N as a fixed predictor, not a counter
     of actual instructions issued by other kernel layouts.
     """
-    stride = terms - 1
+    stride = max(1, terms - 1)
     overlap = counts >= 2
     rows = torch.nn.functional.pad(overlap.any(dim=-1), (1, 1))
     windows = rows.unfold(-1, 3 * stride + 3, 4 * stride)
@@ -117,7 +117,7 @@ def overlap_stats(counts, terms):
 @torch.no_grad()
 def case(board, n, terms, args, baseline=None):
     import snngrow_backend as ext
-    stride = terms - 1
+    stride = max(1, terms - 1)
     shape = n, 64, 32, 32
     x = torch.zeros(shape, device="cuda")
     packed, dense_terms = [], []
@@ -127,25 +127,31 @@ def case(board, n, terms, args, baseline=None):
         fresh = torch.rand(shape, device="cuda") < args.rate
         if t == 0 or not args.coincident:
             mask = fresh
-        if args.include_merge:
+        if args.include_merge and terms > 1:
             dense_terms.append(mask.float())
         packed.append(ext.pack_cuda(mask))
         x.add_(mask)
     stats_input = overlap_stats(x, terms)
     weight = torch.randn(64 * stride, 64, 3, 3, device="cuda") / 24
     params = packed, weight, shape, (stride, stride), (1, 1), (1, 1), 1
-    ordered, a = capture(lambda: ext.packed_ordered_cuda(*params))
+    def current(module):
+        if terms == 1:
+            return module.packed_conv2d_cuda(packed[0], *params[1:])
+        return module.packed_ordered_cuda(*params)
+
+    ordered, a = capture(lambda: current(ext))
     dense, b = capture(lambda: torch.nn.functional.conv2d(x, weight, stride=stride, padding=1))
     torch.testing.assert_close(a, b, atol=2e-4, rtol=2e-4)
-    assert torch.equal(a.view(torch.int32), ext.packed_terms_cuda(*params).view(torch.int32))
+    if terms > 1:
+        assert torch.equal(a.view(torch.int32), ext.packed_terms_cuda(*params).view(torch.int32))
     names = ("ordered", "dense")
     graphs = dict(zip(names, (ordered, dense)))
     if baseline is not None:
-        prior, prev = capture(lambda: baseline.packed_ordered_cuda(*params))
+        prior, prev = capture(lambda: current(baseline))
         torch.testing.assert_close(a.view(torch.int32), prev.view(torch.int32), rtol=0, atol=0)
         graphs["prior"] = prior
         names = ("ordered", "dense", "prior")
-    if args.include_merge:
+    if args.include_merge and terms > 1:
         def merge_conv():
             combined = dense_terms[0] + dense_terms[1]
             if len(dense_terms) == 3:
@@ -185,11 +191,15 @@ def main(argv=None):
     parser.add_argument("--duty", type=float, default=1/3, help="target duty fraction in [0.05, 0.5]")
     parser.add_argument("--rate", type=float, default=.8)
     parser.add_argument("--batches", nargs="+", type=int, default=[16, 128])
+    parser.add_argument("--streams", type=int, nargs="+", choices=(1, 2, 3), default=[2, 3],
+                        help="ordered ADD stream counts. One tests a single packed Conv2d")
     parser.add_argument("--coincident", action="store_true", help="reuse the first mask on every stream")
     parser.add_argument("--include-merge", action="store_true", help="also time summing dense input streams")
     parser.add_argument("--baseline", type=Path,
                         help="trusted ABI-compatible prior CUDA extension for paired replay")
     args = parser.parse_args(argv)
+    if len(set(args.streams)) != len(args.streams):
+        parser.error("duplicate stream count")
     if not 0 <= args.rate <= 1 or not .05 <= args.duty <= .5 or min(args.batches) <= 0:
         parser.error("invalid rate, duty, or batch size")
     if args.output.suffix.lower() != '.json' or args.output.exists():
@@ -216,7 +226,7 @@ def main(argv=None):
                     scope="paced, gross GPU board, prepared forward, no idle subtraction",
                     results=[])
         for n in args.batches:
-            for terms in (2, 3):
+            for terms in args.streams:
                 data["results"].append(case(board, n, terms, args, baseline))
                 data["peak_sampled_C"] = board.peak
                 args.output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

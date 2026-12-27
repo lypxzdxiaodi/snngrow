@@ -85,7 +85,7 @@ def test_graph_steps_and_resume_match_eager(policy, amp, tmp_path):
     kw = dict(data=data, epochs=2, amp=amp, deterministic_cudnn=True)
     budget = 128 if policy == "dynamic" else None
     trainer = Trainer(model=model, graph_policy=policy, compact_pool=True,
-                      memory_budget_mib=budget, **kw)
+                      memory_budget_mib=budget, reprofile_execution=policy == "auto", **kw)
     logs = []
     trainer.fit(output=tmp_path / "first", stop_after=1, on_epoch_end=logs.append)
     assert not torch.equal(before, model.head.weight)
@@ -94,6 +94,8 @@ def test_graph_steps_and_resume_match_eager(policy, amp, tmp_path):
         info = logs[0]["execution_calibration"]
         assert {r["policy"] for r in info["candidates"]} == {"graph", "sgd", "eager"}
         assert not info["reused"]
+        assert info["selection_us"] >= info["calibration_us"] > 0
+        assert "total_break_even_steps" in info
     else:
         assert logs[0]["train"]["graph_batches"] == 3
         assert logs[0]["train"]["captured_optimizer_steps"] == (3 if policy == "sgd" else 0)
@@ -124,10 +126,31 @@ def test_graph_steps_and_resume_match_eager(policy, amp, tmp_path):
 
 
 @gpu
+def test_short_custom_job_skips_preflight_and_probes(tmp_path, monkeypatch):
+    pytest.importorskip("torchvision")
+    data = CIFARData(fake=True, val_size=7, batch_size=16, steps=2, device="cuda")
+    logs = []
+
+    def unsupported(*args, **kwargs):
+        pytest.fail("no copied classifier or graph should be needed")
+
+    monkeypatch.setattr(registry._RegisteredClassifier, "check_capture", unsupported)
+    job = Trainer(model="ready_v1", data=data, graph_policy="dynamic", epochs=2)
+    job.fit(output=tmp_path / "short", stop_after=1, on_epoch_end=logs.append)
+    job.fit(resume=job.output / "last.pt", on_epoch_end=logs.append)
+    for record in logs:
+        report = record["execution_calibration"]
+        assert report["skipped"] == "short_horizon" and not report["reused"]
+        assert report["expected_steps"] == 3
+        assert report["calibration_us"] == report["live_capture_us"] == 0
+        assert record["train"]["eager_batches"] == record["train"]["optimizer_steps"] == 4
+
+
+@gpu
 def test_explicit_calibration_and_guardrails(tmp_path):
     pytest.importorskip("torchvision")
     a, _ = _options(model="ready_v1", device="cuda", calibrate=True)
-    assert a.graph_policy == "auto" and a.training_graph
+    assert a.graph_policy == "auto" and a.training_graph and a.force_profile
     data = CIFARData(fake=True, val_size=3, batch_size=2, steps=2, device="cuda")
 
     @register_model("stateful", graph_safe=True)

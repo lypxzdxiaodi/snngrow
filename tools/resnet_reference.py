@@ -7,6 +7,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from snngrow.experimental.amp import _GateWeight, dense_gate_conv2d
 from snngrow.experimental import FP32Readout, PackedPLIFCell
 
 
@@ -144,17 +145,6 @@ def sj_model(model, backend):
     return sj.to(model.fc.weight.device).train(model.training)
 
 
-class _GateWeight(torch.autograd.Function):
-    """Round for the gate and dInput only. Preserve the full master gradient."""
-    @staticmethod
-    def forward(ctx, w, dtype):
-        return w.to(dtype).float()
-
-    @staticmethod
-    def backward(ctx, dw):
-        return dw, None
-
-
 def ordered_dense_conv2d(x, weight, stride, padding, streams=1, *, policy="ordered"):
     """Mirror packed CUDA autocast while keeping dense convolutions independent.
 
@@ -168,8 +158,16 @@ def ordered_dense_conv2d(x, weight, stride, padding, streams=1, *, policy="order
     'single' and 'multi' apply ordered reductions only to the selected
     stream count. All policies use the same unmodified input counts.
     """
-    if policy not in ("ordered", "single", "multi", "matched", "cast", "master"):
+    if policy not in ("ordered", "single", "multi", "matched", "probe16", "probe8_16", "cast", "master"):
         raise ValueError("unsupported dense convolution policy")
+    if policy in ("matched", "probe16", "probe8_16"):
+        # Localize reduction-order sensitivity without permuting any input.
+        isolate = (policy in ("probe16", "probe8_16") and x.shape[-2:] == (16, 16)
+                   or policy == "probe8_16" and x.shape[-2:] == (8, 8))
+        if isolate and weight.shape[-2:] == (3, 3):
+            with torch.backends.cudnn.flags(enabled=False, deterministic=True, allow_tf32=False):
+                return dense_gate_conv2d(x, weight, stride=stride, padding=padding)
+        return dense_gate_conv2d(x, weight, stride=stride, padding=padding)
     serial = (policy == "ordered" or (policy == "single" and streams == 1)
               or (policy == "multi" and streams > 1))
 

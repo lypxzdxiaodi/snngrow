@@ -89,3 +89,27 @@ def test_small_maps_exact_warp_reduction(w, ci, co, batch):
     got = op(raw, *args)
     ref = op(offset, *args)
     assert torch.equal(got.view(torch.int32), ref.view(torch.int32))
+
+
+@pytest.mark.parametrize("batch,ci,co", [(17, 40, 36), (64, 64, 128), (256, 256, 256)])
+def test_four_input_half_warp_8x8(batch, ci, co):
+    # Exercise every bit, especially the two horizontal halo boundaries at
+    # the join of neighboring 4-pixel fragments. Keep dY distinct per lane.
+    shape = (batch, ci, 8, 8)
+    gen = torch.Generator(device="cuda").manual_seed(1114)
+    x = torch.rand(shape, generator=gen, device="cuda") < .8
+    x[:2].flatten(0, 1)[:64].copy_(torch.eye(64, device="cuda").bool().view(64, 8, 8))
+    x[2::7].zero_()
+    raw = PackedSpikes.from_bool(x).payload
+    dy = torch.randn((batch, co, 8, 8), device="cuda", generator=gen)
+    dy[::3].mul_(4096.)
+    op = cuda_extension().packed_conv2d_dw_cuda
+    args = (shape, (3, 3), (1, 1), (1, 1), (1, 1), 1)
+    current = op(raw, dy, *args)
+    # co+1 forces the original strip reduction, with identical lane order.
+    expected = op(raw, torch.cat((dy, dy[:, :1]), 1), *args)[:co]
+    assert torch.equal(current.view(torch.int32), expected.view(torch.int32))
+
+    dy.fill_(float("nan"))
+    empty = op(torch.zeros_like(raw), dy, *args)
+    assert not torch.count_nonzero(empty).item()

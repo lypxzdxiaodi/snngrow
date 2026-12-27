@@ -513,3 +513,69 @@ def test_ordered_stage_two_current_sm86(streams):
         ref = ordered_dense_conv2d(sum(m.float() for m in masks), conv.weight,
                                    (1, 1), (1, 1), streams)
         torch.testing.assert_close(y, ref, rtol=0, atol=0)
+
+
+def test_dense_gate_original_shape_groups_and_bias(monkeypatch):
+    from snngrow.experimental import dense_gate_conv2d
+    from tools import resnet_reference as ref
+
+    x = torch.randn(3, 4, 8, 7)
+    w = torch.randn(8, 2, 3, 3)
+    b = torch.randn(8)
+    expected = F.conv2d(x, w, b, stride=2, padding=2, dilation=2, groups=2)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        actual = dense_gate_conv2d(x, w, b, stride=2, padding=2, dilation=2, groups=2)
+    assert torch.equal(actual, expected)
+    with pytest.raises(TypeError, match="FP32"):
+        dense_gate_conv2d(x.bool(), w)
+
+    def reject(*args, **kwargs):
+        raise AssertionError("native layout must not evaluate an ordered reduction")
+
+    monkeypatch.setattr(ref, "_ordered_fp32", reject)
+    y = ordered_dense_conv2d(x[:, :2], w, (1, 1), (1, 1), 3, policy="matched")
+    assert torch.equal(y, F.conv2d(x[:, :2], w, padding=1))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA autocast required")
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_dense_gate_native_amp_bn_and_backward(dtype):
+    from snngrow.experimental import dense_gate_conv2d
+
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unavailable")
+    x = torch.ones(2, 1, 3, 3, device="cuda", requires_grad=True)
+    w = torch.full((1, 1, 1, 1), 1.1234567, device="cuda", requires_grad=True)
+    b = torch.zeros(1, device="cuda", requires_grad=True)
+    bn = torch.nn.BatchNorm2d(1).cuda()
+    with torch.backends.cudnn.flags(enabled=True, allow_tf32=False):
+        with torch.autocast("cuda", dtype=dtype):
+            y = dense_gate_conv2d(x, w, b)
+            assert y.dtype == bn(y).dtype == torch.float32
+            assert torch.equal(y, w.to(dtype).float().expand_as(y))
+            assert F.conv2d(x, w).dtype == dtype
+        # A reduced-precision dOutput or dWeight would overflow or round.
+        dy = torch.full_like(y, 131073.)
+        dx, dw, db = torch.autograd.grad(y, (x, w, b), dy)
+    assert torch.equal(dx, dy * w.detach().to(dtype).float())
+    assert dw.item() == db.item() == dy.numel() * 131073.
+
+
+@pytest.mark.parametrize("width,kernel,enabled", [(16, 3, False), (8, 3, True), (16, 1, True), (32, 3, True)])
+def test_small_probe_scopes_cudnn_to_selected_calls(monkeypatch, width, kernel, enabled):
+    from tools import resnet_reference as ref
+    seen = []
+
+    def observe(x, w, **kwargs):
+        seen.append(torch.backends.cudnn.enabled)
+        return F.conv2d(x, w, **kwargs)
+
+    monkeypatch.setattr(ref, "dense_gate_conv2d", observe)
+    x = torch.ones(1, 1, width, width, requires_grad=True)
+    w = torch.ones(1, 1, kernel, kernel, requires_grad=True)
+    with torch.backends.cudnn.flags(enabled=True):
+        for policy in ("probe16", "probe8_16", "matched"):
+            y = ordered_dense_conv2d(x, w, 1, kernel // 2, policy=policy)
+            assert torch.backends.cudnn.enabled
+            torch.autograd.grad(y.sum(), (x, w))
+    assert seen == [enabled, kernel != 3 or width not in (8, 16), True]

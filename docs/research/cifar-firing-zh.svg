@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 908" width="1100" height="908" role="img" aria-labelledby="title desc">
+<title id="title">不同发放率下的位打包卷积耗时</title><desc id="desc">RTX 3090    /    128 帧，32 × 32    /    各路独立发放    /    FP32，关闭 TF32    /    越短越好</desc>
+<rect width="1100" height="908" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">不同发放率下的位打包卷积耗时</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090    /    128 帧，32 × 32    /    各路独立发放    /    FP32，关闭 TF32    /    越短越好</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">脉冲位流</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">上版 · 微秒</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">新版 · 微秒</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">cuDNN · 微秒</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">发放率 80%</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">三组种子，逐列取中位数</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">单路 · 步长 1</text>
+<rect x="267" y="182" width="94.80" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">406.1</text>
+<rect x="531" y="182" width="91.39" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">391.5</text>
+<rect x="803" y="182" width="81.11" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">347.5</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">双路 · 步长 1</text>
+<rect x="267" y="222" width="176.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">754.0</text>
+<rect x="531" y="222" width="171.62" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">735.2</text>
+<rect x="803" y="222" width="78.09" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">334.5</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">三路 · 步长 2</text>
+<rect x="267" y="262" width="139.51" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">597.7</text>
+<rect x="531" y="262" width="127.80" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">547.5</text>
+<rect x="803" y="262" width="71.07" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">304.5</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">发放率 20%</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">种子 918</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">单路 · 步长 1</text>
+<rect x="267" y="356" width="90.35" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">387.1</text>
+<rect x="531" y="356" width="84.53" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">362.1</text>
+<rect x="803" y="356" width="75.53" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">323.6</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">双路 · 步长 1</text>
+<rect x="267" y="396" width="164.67" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">705.5</text>
+<rect x="531" y="396" width="161.82" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">693.2</text>
+<rect x="803" y="396" width="75.69" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">324.3</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">三路 · 步长 2</text>
+<rect x="267" y="436" width="121.18" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">519.2</text>
+<rect x="531" y="436" width="127.80" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">547.5</text>
+<rect x="803" y="436" width="67.18" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">287.8</text>
+<rect x="28" y="478" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="503" font-weight="690" font-size="18" fill="#173148" text-anchor="start">发放率 1%</text>
+<text x="1052" y="503" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">种子 918</text>
+<rect x="28" y="519" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="544" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">单路 · 步长 1</text>
+<rect x="267" y="530" width="70.66" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">302.7</text>
+<rect x="531" y="530" width="68.60" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">293.9</text>
+<rect x="803" y="530" width="74.50" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">319.1</text>
+<rect x="28" y="559" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="584" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">双路 · 步长 1</text>
+<rect x="267" y="570" width="84.84" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">363.5</text>
+<rect x="531" y="570" width="84.45" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">361.8</text>
+<rect x="803" y="570" width="74.34" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">318.5</text>
+<rect x="28" y="599" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="624" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">三路 · 步长 2</text>
+<rect x="267" y="610" width="51.23" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">219.5</text>
+<rect x="531" y="610" width="51.62" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">221.2</text>
+<rect x="803" y="610" width="66.45" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">284.7</text>
+<rect x="28" y="652" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="677" font-weight="690" font-size="18" fill="#173148" text-anchor="start">发放率 0.1%</text>
+<text x="1052" y="677" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">种子 918</text>
+<rect x="28" y="693" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="718" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">单路 · 步长 1</text>
+<rect x="267" y="704" width="19.12" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="718" font-weight="630" font-size="18" fill="#173148" text-anchor="end">81.9</text>
+<rect x="531" y="704" width="20.08" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="718" font-weight="630" font-size="18" fill="#173148" text-anchor="end">86.0</text>
+<rect x="803" y="704" width="70.35" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="718" font-weight="630" font-size="18" fill="#173148" text-anchor="end">301.4</text>
+<rect x="28" y="733" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="758" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">双路 · 步长 1</text>
+<rect x="267" y="744" width="116.18" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="758" font-weight="630" font-size="18" fill="#173148" text-anchor="end">497.7</text>
+<rect x="531" y="744" width="116.01" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="758" font-weight="630" font-size="18" fill="#173148" text-anchor="end">497.0</text>
+<rect x="803" y="744" width="70.89" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="758" font-weight="630" font-size="18" fill="#173148" text-anchor="end">303.7</text>
+<rect x="28" y="773" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="798" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">三路 · 步长 2</text>
+<rect x="267" y="784" width="71.23" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="798" font-weight="630" font-size="18" fill="#173148" text-anchor="end">305.2</text>
+<rect x="531" y="784" width="71.55" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="798" font-weight="630" font-size="18" fill="#173148" text-anchor="end">306.5</text>
+<rect x="803" y="784" width="64.76" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="798" font-weight="630" font-size="18" fill="#173148" text-anchor="end">277.4</text>
+<text x="35" y="844" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">三列刻度一致。橙色表示比上版位打包实现慢。</text>
+<text x="35" y="869" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">cuDNN 从预先准备好的数值输入开始计时。位打包内核每路每个脉冲直接读取 1 比特。</text>
+</g></svg>
