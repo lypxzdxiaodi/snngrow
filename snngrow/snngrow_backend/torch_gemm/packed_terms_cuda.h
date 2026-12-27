@@ -17,3 +17,9 @@ at::Tensor packed_ordered_cuda(
     std::vector<at::Tensor> data, const at::Tensor& weight,
     std::vector<int64_t> shape, std::vector<int64_t> stride,
     std::vector<int64_t> padding, std::vector<int64_t> dilation, int64_t groups);
+
+// Direct forward for a validated PackedAddPair payload (five counts per byte).
+// Shared [Cout, Cin, 3, 3] filter, 32x32 NCHW, unit stride and zero padding 1.
+// Cin % 32 == 0, Cout % 8 == 0. The output current is always FP32.
+at::Tensor packed_pair_conv2d_cuda(
+    const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape);

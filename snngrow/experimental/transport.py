@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exact transport of the sum of two detached, equally weighted spike streams."""
 import torch
+from torch.autograd.function import once_differentiable
 
-from ._backend import cuda_extension
+from ._backend import cuda_extension, use_cuda
+from .amp import autocast_weight
+from .conv import PackedConv2d, _geometry
 from .packed import PackedSpikes, _shape_and_numel
 
 
@@ -100,3 +103,43 @@ class PackedAddPair:
         """Return two packed operands for shared-weight ADD, ordered as OR and AND."""
         x, y = _decode(self._data, self._numel)
         return PackedSpikes._owned(x, self.shape), PackedSpikes._owned(y, self.shape)
+
+    def conv2d(self, conv):
+        """Read base-3 counts directly in the forward CUDA tile.
+
+        Requires [..., C, 32, 32], C divisible by 32, outputs divisible by 8,
+        shared 3x3 PackedConv2d with unit stride/dilation, padding 1, no groups
+        or bias. Only the filter is differentiable. Its backward decodes two
+        packed planes on demand. Use as_terms() for other geometries.
+        """
+        if not isinstance(conv, PackedConv2d):
+            raise TypeError("expected PackedConv2d")
+        w = conv.weight
+        shape, params, _ = _geometry(self.shape, w, conv.stride, conv.padding,
+                                     conv.dilation, conv.groups)
+        if (conv.bias is not None or shape[1] % 32 or w.size(0) % 8
+                or shape[2:] != (32, 32) or tuple(w.shape[2:]) != (3, 3)
+                or params != ((1, 1), (1, 1), (1, 1), 1)):
+            raise ValueError("unsupported direct ADD convolution geometry or bias")
+        if self._data.device != w.device:
+            raise ValueError("message and weight must be on the same device")
+        if not use_cuda(w, conv.backend) or not hasattr(cuda_extension(), "packed_pair_conv2d_cuda"):
+            raise RuntimeError("direct ADD convolution requires the packed CUDA extension")
+        y = _Direct.apply(w, self._data, shape, params, self._numel)
+        return y.reshape(*self.shape[:-3], w.size(0), 32, 32)
+
+
+class _Direct(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, weight, data, shape, params, n):
+        ctx.save_for_backward(data)
+        ctx.geometry = shape, params, n
+        return cuda_extension().packed_pair_conv2d_cuda(data, autocast_weight(weight), shape)
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, grad):
+        shape, params, n = ctx.geometry
+        planes = _decode(ctx.saved_tensors[0], n)
+        dw = cuda_extension().packed_terms_dw_cuda(planes, grad, shape, (3, 3), *params)
+        return dw, None, None, None, None

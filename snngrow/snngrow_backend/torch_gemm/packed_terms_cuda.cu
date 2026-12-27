@@ -349,10 +349,45 @@ __device__ __forceinline__ void add_triple_channel(
     }
 }
 
+// Each base-3 byte holds five additive counts, low digit first. Produce
+// two five-bit fields (any, both) separated by 16 bits so three entries
+// can be shifted and merged in parallel into a pair of 15-bit fields.
+__device__ __forceinline__ unsigned pair_entry(unsigned code) {
+    unsigned fields = 0;
+    #pragma unroll
+    for (int k = 0; k < 5; ++k) {
+        const unsigned count = code % 3;
+        fields |= (unsigned(count != 0) | (unsigned(count == 2) << 16)) << k;
+        code /= 3;
+    }
+    return fields;
+}
+
+// A 32-position input row spans seven or eight bytes of the continuous
+// message. Neither image nor channel boundaries reset the digit offset.
+__device__ __forceinline__ uint2 pair_row(
+    const uint8_t* src, const unsigned* table, unsigned row) {
+    const unsigned pos = row * 32, first = pos / 5, skip = pos % 5;
+    unsigned v[8];
+    #pragma unroll
+    for (int i = 0; i < 7; ++i) v[i] = table[src[first + i]];
+    // Only a four-digit offset reaches the eighth byte. In that case
+    // the last position of this row proves the byte exists, even at EOF.
+    v[7] = skip == 4 ? table[src[first + 7]] : 0;
+    const unsigned a = v[0] | (v[1] << 5) | (v[2] << 10);
+    const unsigned b = v[3] | (v[4] << 5) | (v[5] << 10);
+    const unsigned c = v[6] | (v[7] << 5);
+    const unsigned lo = (a & 0x7fffu) | ((b & 0x7fffu) << 15);
+    const unsigned hi = (a >> 16) | ((b >> 16) << 15);
+    return make_uint2((lo >> skip) | (c << (30 - skip)),
+                      (hi >> skip) | ((c >> 16) << (30 - skip)));
+}
+
 // A CTA covers a strip of output rows and up to sixteen output channels. Load
 // one packed word per source row, including the vertical halo, then
 // broadcast each OIHW fragment to the output pixels in every warp.
-template <typename Scalar, int Width, int Max, int S, int K, int Pixels, int Height, int Outputs>
+template <typename Scalar, int Width, int Max, int S, int K, int Pixels, int Height, int Outputs,
+          bool Encoded = false>
 __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ out) {
     constexpr bool wide = Width == 32 && K == 3 && Outputs >= 8;
     // The dual-stream ordered path shares one filter tile across the
@@ -386,6 +421,13 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     constexpr int packs = Outputs / fragment;
     __shared__ Fragment<fragment> filter[packs * chunk * taps];
     __shared__ unsigned tile[streams][chunk * lines];
+    // Only this CTA's halo-padded rows are decoded. No global intermediates.
+    __shared__ unsigned pair_table[Encoded ? 256 : 1];
+    if constexpr (Encoded) {
+        static_assert(full && threads == 256);
+        pair_table[threadIdx.x] = pair_entry(threadIdx.x);
+        __syncthreads();
+    }
     const int oc = blockIdx.y * Outputs, n = blockIdx.z;
     const int tid = threadIdx.x, row = blockIdx.x * Height;
     const int y = tid / (ow / Pixels), x = (tid * Pixels % ow) * S;
@@ -420,7 +462,13 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
         for (int i = tid; i < chunk * input_lines; i += threads) {
             const int iy = K == 1 ? (row + i % lines) * S : row * S + i % lines - 1;
             const int offset = ((n * p.ci + base + i / lines) * p.h) + iy;
-            if constexpr (full || triple) {
+            if constexpr (Encoded) {
+                const unsigned row_index = (n * p.ci + base) * Width + i;
+                const auto masks = pair_row(p.src[0], pair_table, row_index);
+                const int dst = (i / Width) * lines + 1 + i % Width;
+                tile[0][dst] = masks.x;
+                tile[1][dst] = masks.y;
+            } else if constexpr (full || triple) {
                 const int src = (n * p.ci + base) * Width + i;
                 // The planes encode at least one, two and three active
                 // terms at each bit. All terms add the same weight, so
@@ -981,4 +1029,57 @@ at::Tensor packed_ordered_cuda(
     std::vector<int64_t> shape, std::vector<int64_t> stride,
     std::vector<int64_t> padding, std::vector<int64_t> dilation, int64_t groups) {
     return ordered_impl(data, weight, shape, stride, padding, dilation, groups, true);
+}
+
+at::Tensor packed_pair_conv2d_cuda(
+    const at::Tensor& data, const at::Tensor& weight, std::vector<int64_t> shape) {
+    TORCH_CHECK(weight.is_cuda() && weight.layout() == at::kStrided && weight.dim() == 4 &&
+                (weight.scalar_type() == at::kFloat || weight.scalar_type() == at::kHalf ||
+                 weight.scalar_type() == at::kBFloat16),
+                "packed pair convolution expects FP32, FP16 or BF16 CUDA OIHW weights");
+    TORCH_CHECK(shape.size() == 4 && shape[0] >= 0 && shape[0] <= 65535 &&
+                shape[1] > 0 && shape[1] % 32 == 0 && shape[1] == weight.size(1) &&
+                shape[2] == 32 && shape[3] == 32 && weight.size(0) > 0 &&
+                weight.size(0) % 8 == 0 && weight.size(0) / 8 <= 65535 &&
+                weight.size(2) == 3 && weight.size(3) == 3,
+                "packed pair convolution requires NCHW 32x32, 3x3 filters, "
+                "Cin divisible by 32 and Cout divisible by 8");
+    TORCH_CHECK(weight.numel() <= INT_MAX && shape[0] * shape[1] <= INT_MAX / 1024 &&
+                shape[0] * weight.size(0) <= INT_MAX / 1024,
+                "packed pair convolution requires 32-bit indexing");
+    const int n = shape[0], ci = shape[1], co = weight.size(0);
+    const int positions = n * ci * 1024;
+    const int bytes = positions / 5 + (positions % 5 != 0);
+    // PackedAddPair validates base-3 codes and tail digits on receipt.
+    // Do not read device data on the host when capturing the forward pass.
+    TORCH_CHECK(data.device() == weight.device() && data.layout() == at::kStrided &&
+                data.dim() == 1 && data.scalar_type() == at::kByte && !data.is_neg() &&
+                data.is_contiguous() && data.numel() == bytes,
+                "expected a matching contiguous CUDA uint8 PackedAddPair payload");
+    const c10::cuda::CUDAGuard guard(weight.device());
+    auto out = at::empty({n, co, 32, 32}, weight.options().dtype(at::kFloat));
+    if (!n) return out;
+    const auto w = weight.resolve_neg().contiguous();
+    Terms p{};
+    p.src[0] = data.data_ptr<uint8_t>();
+    p.count = 2;
+    p.bytes = bytes;
+    p.ci = ci;
+    p.co = co;
+    p.h = p.w = p.ow = 32;
+    p.stride = 1;
+    p.plane = p.out_plane = 1024;
+    p.filter = ci * 9;
+    const auto stream = c10::cuda::getCurrentCUDAStream();
+    const dim3 grid(1, co / 8, n);
+    auto run = [&](auto* ptr) {
+        using Scalar = std::remove_pointer_t<decltype(ptr)>;
+        rows<Scalar, 32, 2, 1, 3, 4, 32, 8, true>
+            <<<grid, 256, 0, stream>>>(p, ptr, out.data_ptr<float>());
+    };
+    if (w.scalar_type() == at::kFloat) run(w.data_ptr<float>());
+    else if (w.scalar_type() == at::kHalf) run(w.data_ptr<at::Half>());
+    else run(w.data_ptr<at::BFloat16>());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return out;
 }

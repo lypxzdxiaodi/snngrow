@@ -5,6 +5,8 @@ Keep master parameters, bias, current, membrane state and gradients in FP32.
 Only the weights read by the gate kernels change precision. Their rounded
 values also determine dInput. Never round a loss-scaled dOutput to FP16.
 """
+from contextlib import contextmanager
+
 import torch
 
 
@@ -90,3 +92,68 @@ def dense_gate_conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1,
             input = torch.nn.functional.pad(input, (0, 0, 0, extra))
             weight = torch.nn.functional.pad(weight, (0, 0, 0, 1))
         return torch.nn.functional.conv2d(input, weight, bias, stride, padding, dilation, groups)
+
+
+@contextmanager
+def rounded_cupy_plif(model, *, require_all=False):
+    """Round the FP32 PLIF charge product before addition on this SJ model.
+
+    Use around forward calls of a SpikingJelly 0.0.0.0.14 model with FP32
+    CuPy multi-step PLIF neurons. The input-decay form matches packed
+    charge order. With decay_input=False the original SJ expression order
+    is preserved. The threshold, reset, surrogate, backward kernel and CuPy
+    compiler options are unchanged. Other neurons are ignored.
+
+    Yields a tuple of adapted module names. Set require_all=True to verify
+    that every adapted kernel ran and at least one was present.
+    Contexts may be nested, but
+    concurrent forwards on the same model must not overlap the context.
+    State, training mode and gradients remain under caller control.
+    """
+    from spikingjelly.activation_based import neuron
+    from spikingjelly.activation_based.auto_cuda.neuron_kernel import ParametricLIFNodeFPTTKernel
+
+    class RoundedPLIFKernel(ParametricLIFNodeFPTTKernel):
+        used = False
+
+        def __call__(self, *args, **kwargs):
+            super().__call__(*args, **kwargs)
+            self.used = True
+
+        def check_attributes(self, **attributes):
+            if not super().check_attributes(**attributes):
+                raise ValueError("rounded PLIF needs FP32 input and fixed neuron settings")
+            return True
+
+        def neuronal_charge(self):
+            # Only the charge product is rounded separately. SJ still emits
+            # its own firing, reset, loop and memory operations.
+            v = "v_v_seq[t]"
+            leak = f"__fsub_rn({v}, v_reset)" if self.hard_reset else v
+            if self.decay_input:
+                delta = f"__fmul_rn(__fsub_rn(x_seq[t], {leak}), decay[0])"
+            else:
+                delta = f"__fsub_rn(x_seq[t], __fmul_rn({leak}, decay[0]))"
+            return f"h_seq[t] = __fadd_rn({v}, {delta});"
+
+    saved, names = [], []
+    try:
+        for name, cell in model.named_modules():
+            if not isinstance(cell, neuron.ParametricLIFNode) or cell.backend != "cupy":
+                continue
+            if cell.step_mode != "m" or cell.w.dtype != torch.float32:
+                raise ValueError("expected FP32 SJ multi-step CuPy PLIF neurons")
+            kernel = RoundedPLIFKernel(decay_input=cell.decay_input, dtype="float",
+                                       hard_reset=cell.v_reset is not None)
+            saved.append((cell, cell.forward_kernel))
+            cell.forward_kernel = kernel
+            names.append(name)
+        if require_all and not names:
+            raise ValueError("expected at least one CuPy PLIF neuron")
+        yield tuple(names)
+        if require_all and any(not isinstance(c.forward_kernel, RoundedPLIFKernel)
+                               or not c.forward_kernel.used for c, _ in saved):
+            raise RuntimeError("not all rounded PLIF neurons executed")
+    finally:
+        for cell, previous in reversed(saved):
+            cell.forward_kernel = previous

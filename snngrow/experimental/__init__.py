@@ -3,7 +3,7 @@
 from . import _ops as _ops
 from .packed import PackedSpikes
 from .transport import PackedAddPair
-from .amp import FP32Readout, dense_gate_conv2d
+from .amp import FP32Readout, dense_gate_conv2d, rounded_cupy_plif
 from .multiply import packed_mul
 from .linear import PackedLinear, linear_reference, packed_linear
 from .conv import PackedConv2d, conv2d_reference, packed_conv2d
@@ -29,7 +29,7 @@ from .reduce import (PackedGlobalSumPool2d, PackedGlobalAvgPool2d,
                      packed_global_sum_pool2d, packed_global_avg_pool2d)
 
 __all__ = [
-    "FP32Readout",
+    "FP32Readout", "rounded_cupy_plif",
     "dense_gate_conv2d",
     "PackedAddPair",
     "PackedSpikes", "PackedLinear", "PackedConv2d", "PackedSigmoid", "PackedLIFCell",

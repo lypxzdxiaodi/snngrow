@@ -651,3 +651,77 @@ def test_cuda_padded_dense_gate_dispatch_and_amp(side, dtype):
         dx, dw = torch.autograd.grad(out.sum() * 65536, (x, w))
         assert torch.isfinite(dx).all() and torch.isfinite(dw).all()
         assert dw[0, 0, 1, 1].item() == 65536 * 2 * side**2
+
+
+def test_local_alignment_gate_requires_finite_results_and_evidence():
+    from tools.compare_cifar_thresholds import check_local_alignment
+
+    base = dict(flips=0, max_abs_logits=0., loss_delta=0., max_abs_bn=1.e-7, grad_l2=1.e-6)
+    row = {"batch": 1, "cudnn_pad_row": {"torch": base.copy(), "sj_torch": base.copy()},
+           "local_plif": {"sj_cupy": dict(base, rounded_cells=17)}}
+    check_local_alignment([row], 1.e-5)
+    with pytest.raises(AssertionError, match="torch"):
+        check_local_alignment([row], 1.e-5, max_bn_abs=0)
+    with pytest.raises(ValueError):
+        check_local_alignment([], 1.e-5)
+    with pytest.raises(ValueError):
+        check_local_alignment([row], float("nan"))
+    for key, value in (("grad_l2", None), ("grad_l2", float("nan")), ("grad_l2", .1),
+                       ("max_abs_logits", .01), ("flips", 1), ("loss_delta", .001),
+                       ("max_abs_bn", float("inf"))):
+        row["local_plif"]["sj_cupy"] = dict(base, rounded_cells=17, **{key: value})
+        with pytest.raises(AssertionError, match="sj_cupy"):
+            check_local_alignment([row], 1.e-5)
+    row["local_plif"]["sj_cupy"] = dict(base, rounded_cells=0)
+    with pytest.raises(ValueError, match="evidence"):
+        check_local_alignment([row], 1.e-5)
+    row["local_plif"]["sj_cupy"]["reused_if"] = True
+    check_local_alignment([row], 1.e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CuPy PLIF requires CUDA")
+@pytest.mark.parametrize("reset", [None, 0., .25])
+@pytest.mark.parametrize("decay_input", [True, False])
+def test_local_cupy_plif_charge_and_scope(reset, decay_input):
+    pytest.importorskip("cupy")
+    neuron = pytest.importorskip("spikingjelly.activation_based.neuron")
+    from spikingjelly import configure
+    from snngrow.experimental.amp import rounded_cupy_plif
+
+    cell = neuron.ParametricLIFNode(init_tau=3., v_reset=reset, decay_input=decay_input,
+                                  step_mode="m", backend="cupy").cuda()
+    other = neuron.ParametricLIFNode(step_mode="m", backend="cupy").cuda()
+    previous, flags = cell.forward_kernel, configure.cuda_compiler_options
+    v = torch.linspace(.03, .96, steps=2048, device="cuda")
+    leak = v - (reset or 0.)
+    k = cell.w.detach().sigmoid()
+    # Near-threshold inputs expose a contraction in the charge multiply.
+    current = ((1. - v) / k + leak if decay_input else 1. - v + leak * k)
+    expected = v + ((current - leak) * k if decay_input else current - leak * k)
+    current = current.unsqueeze(0).requires_grad_()
+    cell.v = v.clone()
+    with rounded_cupy_plif(cell, require_all=True) as names:
+        assert names == ("",)
+        outer = cell.forward_kernel
+        assert outer is not previous and other.forward_kernel is None
+        with rounded_cupy_plif(cell):
+            assert cell.forward_kernel is not outer
+        assert cell.forward_kernel is outer
+        y = cell(current)
+        assert torch.equal(y[0], (expected >= 1.).float())
+        assert configure.cuda_compiler_options is flags
+    assert cell.forward_kernel is previous
+    # The original backward kernel remains valid after the context exits.
+    y.sum().backward()
+    assert torch.isfinite(current.grad).all() and torch.isfinite(cell.w.grad)
+    with pytest.raises(RuntimeError, match="not all"):
+        with rounded_cupy_plif(cell, require_all=True):
+            pass
+    assert cell.forward_kernel is previous
+    with pytest.raises(ValueError, match="FP32 input"):
+        with rounded_cupy_plif(cell):
+            cell(current.half())
+    assert cell.forward_kernel is previous and configure.cuda_compiler_options is flags
+    with pytest.raises(ValueError, match="at least one"):
+        with rounded_cupy_plif(torch.nn.Identity(), require_all=True):
+            pass

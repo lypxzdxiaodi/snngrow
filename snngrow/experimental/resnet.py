@@ -11,7 +11,7 @@ from .edges import packed_residual
 from .neurons import PackedIFCell, PackedPLIFCell
 from .packed import PackedSpikes
 from .pool import PackedMaxPool2d
-from .reduce import PackedGlobalAvgPool2d
+from .reduce import PackedGlobalAvgPool2d, _readout
 from .temporal import packed_temporal
 from .terms import sum_current
 from .schedule import (apply_schedule, calibrate, clear_schedule, restore_schedule,
@@ -269,9 +269,7 @@ class PackedResNet(nn.Module):
         for stage in range(1, len(self.layers) + 1):
             x = getattr(self, f"layer{stage}")(x)
         terms = x if isinstance(x, tuple) else (x,)
-        pooled = self.avgpool(terms[0])
-        for term in terms[1:]:
-            pooled = pooled + self.avgpool(term)
+        pooled = _readout(terms, self.avgpool)
         logits = self.fc(pooled.to(self.fc.weight.dtype))
         return logits if return_sequence else logits.mean(0)
 

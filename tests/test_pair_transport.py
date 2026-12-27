@@ -94,3 +94,61 @@ def test_pair_graph_replay_and_shared_filter_backward():
             grad = torch.randn_like(old)
             g, h = [torch.autograd.grad(y, m.weight, grad)[0] for y in (old, new)]
             assert torch.equal(g, h)
+
+
+def test_direct_pair_requires_supported_geometry_and_cuda():
+    msg = PackedAddPair(torch.zeros((32 ** 3 + 4) // 5, dtype=torch.uint8), (32, 32, 32))
+    with pytest.raises(TypeError):
+        msg.conv2d(None)
+    with pytest.raises(RuntimeError, match="CUDA"):
+        msg.conv2d(PackedConv2d(32, 8, 3, padding=1, bias=False))
+    for channels, stride, bias in ((12, 1, False), (8, 2, False), (8, 1, True)):
+        with pytest.raises(ValueError):
+            msg.conv2d(PackedConv2d(32, channels, 3, padding=1, stride=stride, bias=bias))
+
+
+@cuda
+@pytest.mark.parametrize("n", range(6))
+@pytest.mark.parametrize("amp", [None, torch.float16, torch.bfloat16])
+def test_direct_pair_five_offsets_and_grad(n, amp):
+    if amp == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("requires BF16")
+    with torch.cuda.stream(torch.cuda.Stream()):
+        shape = (1, n, 32, 32, 32)
+        a, b = [PackedSpikes.from_bool(torch.rand(shape, device="cuda") < .8) for _ in range(2)]
+        conv = PackedConv2d(32, 24, 3, padding=1, bias=False, device="cuda")
+        msg = PackedAddPair.from_spikes(a, a if n == 4 else b)
+        with torch.autocast("cuda", dtype=amp or torch.float16, enabled=amp is not None):
+            y = msg.conv2d(conv)
+            ref = packed_terms_conv2d(msg.as_terms(), conv, add_backend="ordered")
+        assert y.dtype == torch.float32 and y.shape == ref.shape
+        assert torch.equal(y.view(torch.int32), ref.view(torch.int32))
+        grad = torch.randn_like(y).transpose(-1, -2)
+        dw, old = (torch.autograd.grad(z, conv.weight, grad)[0] for z in (y, ref))
+        assert torch.equal(dw, old)
+
+
+@cuda
+def test_direct_offset_and_graph():
+    with torch.cuda.stream(torch.cuda.Stream()):
+        shape = (3, 64, 32, 32)
+        w = torch.randn(16, 64, 3, 3, device="cuda").transpose(2, 3)
+        op = cuda_extension().packed_pair_conv2d_cuda
+        n = 3 * 64 * 1024
+        data = torch.zeros((n + 4) // 5 + 1, device="cuda", dtype=torch.uint8)[1:]
+        for bad in (data[:-1], data.cpu(), data.float()):
+            with pytest.raises(RuntimeError):
+                op(bad, w, shape)
+        with pytest.raises(RuntimeError):
+            op(data, w[:15], shape)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            result = op(data, w, shape)
+        for pattern in (0, 121, 242):
+            data.fill_(pattern)
+            data[-1] = pattern % (3 ** (n % 5))
+            graph.replay()
+            ref = cuda_extension().packed_ordered_cuda(
+                tuple(t._data for t in PackedAddPair(data, shape).as_terms()),
+                w, shape, (1, 1), (1, 1), (1, 1), 1)
+            assert torch.equal(result.view(torch.int32), ref.view(torch.int32))

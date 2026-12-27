@@ -135,8 +135,8 @@ def _pool_hint(hint, fingerprint, estimate, limit):
 @contextmanager
 def _recapture(graph, stream, pool=None):
     # torch.cuda.graph performs a full Python GC and synchronizes the device
-    # on entry. Keep that preparation for the first capture. Subsequent
-    # recordings are on the same stream, with no replay or optimizer work
+    # on entry. A compact search with enough headroom prepares once before
+    # recording on the same stream, with no replay or optimizer work
     # between them. Keep the default global CUDA capture error checks.
     with torch.cuda.stream(stream):
         graph.capture_begin(pool=pool)
@@ -165,6 +165,12 @@ def _alias(t):
     return t.new_empty(0).set_(t)
 
 
+def _direct_sgd(gradients):
+    # graph_sgd_cuda updates parameters and momentum in place. Only a
+    # gradient layout conversion can allocate from the shared graph pool.
+    return all(g.is_contiguous() and not g.is_neg() for g in gradients)
+
+
 class _CapturedSGD:
     """Fixed buffer addresses for replay, with ordinary SGD state_dict semantics."""
 
@@ -182,6 +188,9 @@ class _CapturedSGD:
         self.groups = []
         self.buffers = {}
         self.rates = []
+        self._missing = []
+        self.deferred_bytes = 0
+        self._scalar_rates = [None] * len(self.specs)
         for ids, momentum, decay in self.specs:
             lr = params[0].new_empty(())
             self.rates.append(lr)
@@ -196,12 +205,27 @@ class _CapturedSGD:
                     # With zero dampening, a zero previous buffer gives SGD's
                     # first step. Publish it only after a successful update.
                     current = self._read_buffer(p)
-                    target = torch.zeros_like(p) if current is None else current
-                    self.buffers[p] = (target, _storage(target))
-                    buf = _alias(target)
+                    if current is None:
+                        self._missing.append((entries, len(entries), p))
+                        self.deferred_bytes += p.nbytes
+                    else:
+                        self.buffers[p] = (current, _storage(current))
+                        buf = _alias(current)
                 entries.append((i, _alias(p), buf))
             self.groups.append((entries, lr, momentum, decay))
         self.prepare()
+
+    @torch.no_grad()
+    def bind(self):
+        # Capturing a kernel records its addresses without reading values.
+        # Prepare initializes each new buffer before replay, including when
+        # an eager tail created momentum in between capture and first use.
+        for entries, index, p in self._missing:
+            target = torch.empty_like(p)
+            self.buffers[p] = (target, _storage(target))
+            i, alias, _ = entries[index]
+            entries[index] = i, alias, _alias(target)
+        self._missing.clear()
 
     def _read_buffer(self, p):
         buf = self.optimizer.state.get(p, {}).get("momentum_buffer")
@@ -217,15 +241,19 @@ class _CapturedSGD:
         groups = self.optimizer.param_groups
         if tuple(map(_group_spec, groups)) != self.specs:
             raise RuntimeError("SGD configuration changed, rebuild the graph")
-        for rate, group in zip(self.rates, groups):
+        for index, (rate, group) in enumerate(zip(self.rates, groups)):
             value = group["lr"]
             if isinstance(value, torch.Tensor):
                 if (value.numel() != 1 or value.requires_grad or not value.is_floating_point()
                         or value.device != rate.device):
                     raise ValueError("SGD lr tensor must be a detached scalar on the model device")
                 rate.copy_(value.reshape(()))
+                self._scalar_rates[index] = None
             else:
-                rate.fill_(_scalar(value, "lr"))
+                value = _scalar(value, "lr")
+                if self._scalar_rates[index] != value:
+                    rate.fill_(value)
+                    self._scalar_rates[index] = value
         # An eager tail can populate state before the first graph call. A
         # checkpoint restore can replace the entire optimizer state later on.
         pending = []
@@ -307,7 +335,9 @@ class PackedTrainingGraph:
     recalibrate. An equivalent graph built in the same process can reuse
     the selected segment size.
     Its pool_plan can also be passed to a new process as a bounded hint.
-    Every capture binds fresh model and optimizer storage.
+    Every capture binds fresh model and optimizer storage. Updates with
+    contiguous gradients are recorded once after layout search. Missing
+    momentum buffers are allocated only when the SGD graph needs them.
     """
 
     @staticmethod
@@ -413,7 +443,12 @@ class PackedTrainingGraph:
         peak = stats[key + "peak"]
         source = "warmup_peak"
         handles = []
-        if peak <= before[key + "peak"]:
+        if peak > before[key + "peak"]:
+            # Two complete passes already populated all kernels and recorded
+            # the peak. No hook sampling is needed on this path.
+            seed = _slab_bytes(peak - before[key + "current"], stats["max_split_size"])
+            return seed, source, plan, None
+        else:
             source = "sampled"
             peak = before[key + "current"]
 
@@ -457,11 +492,21 @@ class PackedTrainingGraph:
             handles = [m.register_forward_hook(observe)
                        for m in self._modules if isinstance(m, PackedConv2d)]
 
-            records = 0
+            records = sgd_captures = 0
+            deferred = self._sgd.deferred_bytes if self._sgd else 0
+            self._update = None
             small_bytes = {}
             measured_pool = {}
             refined = []
             coarse_reserved = None
+
+            def record_update():
+                nonlocal sgd_captures
+                self._sgd.bind()
+                self._update = torch.cuda.CUDAGraph()
+                with _recapture(self._update, stream=side, pool=self._graph.pool()):
+                    self._sgd.record(self._grads)
+                sgd_captures += 1
 
             def record(size):
                 nonlocal records
@@ -471,7 +516,7 @@ class PackedTrainingGraph:
                 self._graph = torch.cuda.CUDAGraph()
                 if self.compact_pool:
                     before = torch.cuda.memory_stats(self.device)
-                context = torch.cuda.graph if records == 1 else _recapture
+                context = torch.cuda.graph if records == 1 and not skipped_gc else _recapture
                 with context(self._graph, stream=side):
                     if size:
                         # This only populates the allocator free list. No user
@@ -481,10 +526,11 @@ class PackedTrainingGraph:
                     self._loss, self._logits, self._grads = self._compute()
                     if self._sgd:
                         self._finite = self._sgd.finite(self._loss)
-                if self._sgd:
-                    self._update = torch.cuda.CUDAGraph()
-                    with _recapture(self._update, stream=side, pool=self._graph.pool()):
-                        self._sgd.record(self._grads)
+                # Keep layout copies in the measured footprint. Otherwise
+                # the update cannot affect the score and only the winning
+                # gradient addresses need their own optimizer recording.
+                if self._sgd and not _direct_sgd(self._grads):
+                    record_update()
                 if self.compact_pool:
                     resident = _resident_pool(self._graph, self.device)
                     measured_pool[size] = resident is not None
@@ -499,7 +545,8 @@ class PackedTrainingGraph:
 
             def release():
                 if self._sgd:
-                    del self._update, self._finite
+                    self._update = None
+                    del self._finite
                 del self._grads, self._loss, self._logits, self._graph
                 # Release the old graph-private segments before a new trial.
                 torch.cuda.empty_cache()
@@ -510,8 +557,14 @@ class PackedTrainingGraph:
             hit = rejected = False
             estimate = seed
             fingerprint = _profile_id(key) if key is not None else None
-            free = torch.cuda.mem_get_info(self.device)[0] if estimate else 0
-            if estimate and free >= 3 * estimate:
+            free = torch.cuda.mem_get_info(self.device)[0] - deferred if estimate else 0
+            skipped_gc = bool(estimate and free >= 3 * estimate)
+            if skipped_gc:
+                # Preserve the synchronization and allocator cleanup of
+                # torch.cuda.graph. Avoid its process-wide Python collection
+                # when the same headroom check already admits pool search.
+                torch.cuda.synchronize(self.device)
+                torch.cuda.empty_cache()
                 limit = torch.cuda.memory_stats(self.device)["max_split_size"]
                 if cached is None:
                     cached = _pool_hint(pool_plan, fingerprint, estimate, limit)
@@ -586,6 +639,8 @@ class PackedTrainingGraph:
             else:
                 seed = 0
                 reserved = record(0)
+            if self._sgd and self._update is None:
+                record_update()
         finally:
             for handle in handles:
                 handle.remove()
@@ -601,6 +656,8 @@ class PackedTrainingGraph:
                                 forward_backward_shared=len(set(currents) & set(adjoints)),
                                 shared_optimizer_pool=self.captures_optimizer,
                                 fused_sgd=self.captures_optimizer,
+                                sgd_captures=sgd_captures, deferred_momentum_bytes=deferred,
+                                skipped_gc=skipped_gc,
                                 gradient_bytes=sum(g.numel() * g.element_size() for g in self._grads))
         if self.compact_pool:
             self.reuse_stats.update(**self._trajectory, pool_seed_bytes=seed, pool_seed_source=source,

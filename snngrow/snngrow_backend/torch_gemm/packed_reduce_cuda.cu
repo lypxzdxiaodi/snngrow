@@ -75,3 +75,51 @@ at::Tensor packed_spatial_count_cuda(const at::Tensor& data, int64_t planes, int
         launch<32>(bits, out, planes, pixels);
     return out;
 }
+
+namespace {
+
+struct Readout {
+    const uint8_t* src[8];
+    int terms;
+};
+
+// A whole number of bytes per plane. Spatial areas are powers of two and
+// all partial sums fit the FP32 significand, so scaling once is exact.
+__global__ void add_pool(Readout inputs, float* out, int64_t planes, int bytes) {
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < planes; i += gridDim.x * blockDim.x) {
+        int count = 0;
+        for (int t = 0; t < inputs.terms; ++t) {
+            const uint8_t* ptr = inputs.src[t] + i * bytes;
+            for (int j = 0; j < bytes; j += 4)
+                count += __popc(load_word(ptr + j, bytes - j));
+        }
+        out[i] = float(count) * (1.0f / float(bytes * 8));
+    }
+}
+
+}  // namespace
+
+at::Tensor packed_add_pool_cuda(std::vector<at::Tensor> data, int64_t planes, int64_t pixels) {
+    TORCH_CHECK(!data.empty() && data.size() <= 8 && data[0].is_cuda(),
+                "expected 1 to 8 CUDA streams");
+    TORCH_CHECK(pixels >= 8 && pixels <= 1024 && !(pixels & (pixels - 1)) &&
+                planes >= 0 && planes <= INT64_MAX / pixels, "invalid ADD pool geometry");
+    const c10::cuda::CUDAGuard guard(data[0].device());
+    Readout args{};
+    for (auto& b : data) {
+        TORCH_CHECK(b.device() == data[0].device() && b.layout() == at::kStrided &&
+                    b.scalar_type() == at::kByte && b.dim() == 1 &&
+                    b.numel() == planes * pixels / 8, "invalid ADD pool input");
+        b = b.resolve_neg().contiguous();
+        args.src[args.terms++] = b.data_ptr<uint8_t>();
+    }
+    auto out = at::empty({planes}, data[0].options().dtype(at::kFloat));
+    if (planes) {
+        const int blocks = std::min<int64_t>((planes - 1) / threads + 1, 65535);
+        add_pool<<<blocks, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
+            args, out.data_ptr<float>(), planes, pixels / 8);
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+    }
+    return out;
+}

@@ -8,6 +8,7 @@ from torch.autograd.function import once_differentiable
 
 from ._backend import cuda_extension, trace_edge
 from .linear import _as_packed
+from .packed import PackedSpikes
 
 
 def _byte_counts(x):
@@ -101,3 +102,42 @@ class PackedGlobalAvgPool2d(_GlobalPool2d):
     """Reduce packed spike maps to per-channel floating-point firing rates."""
     def forward(self, input):
         return packed_global_avg_pool2d(input, self.keepdim, backend=self.backend)
+
+
+class _AddPool(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, data, shape, *edges):
+        ctx.shape = shape
+        ctx.pixels = shape[-2] * shape[-1]
+        out = cuda_extension().packed_add_pool_cuda(data, math.prod(shape[:-2]), ctx.pixels)
+        return out.view(shape[:-2])
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, grad):
+        dx = (grad / ctx.pixels)[..., None, None].expand(ctx.shape)
+        return None, None, *(dx if need else None for need in ctx.needs_input_grad[2:])
+
+
+def _readout(terms, pool):
+    # Preserve per-stream module calls for custom pools, hooks and tracing.
+    if (type(pool) is PackedGlobalAvgPool2d and not pool.keepdim
+            and pool.backend in ("auto", "cuda") and len(terms) <= 8
+            and not (hasattr(torch, "compiler") and torch.compiler.is_compiling())
+            and all(isinstance(t, PackedSpikes) for t in terms)
+            and not (pool._forward_hooks or pool._forward_pre_hooks or pool._backward_hooks
+                     or getattr(pool, "_backward_pre_hooks", None) or "forward" in vars(pool))
+            and not any(getattr(nn.modules.module, name, None) for name in (
+                "_global_forward_hooks", "_global_forward_pre_hooks",
+                "_global_backward_hooks", "_global_backward_pre_hooks"))):
+        shape = terms[0].shape
+        pixels = shape[-2] * shape[-1]
+        if (terms[0]._data.is_cuda and 8 <= pixels <= 1024 and not pixels & (pixels - 1)
+                and all(t.shape == shape and (t._carrier is None or t._carrier.dtype == torch.float32)
+                        for t in terms)
+                and hasattr(cuda_extension(), "packed_add_pool_cuda")):
+            return _AddPool.apply(tuple(t._data for t in terms), shape, *(t._carrier for t in terms))
+    pooled = pool(terms[0])
+    for term in terms[1:]:
+        pooled = pooled + pool(term)
+    return pooled

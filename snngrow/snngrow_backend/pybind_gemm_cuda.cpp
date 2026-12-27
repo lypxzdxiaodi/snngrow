@@ -51,8 +51,10 @@
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("spike_gemm_cuda", &spike_gemm_cuda, "Bool Spike Matrix Multiplication GEMM CUDA");
   m.def("pack_cuda", &pack_cuda);
+  m.def("packed_add_pool_cuda", &packed_add_pool_cuda);
   m.def("encode_add_pair_cuda", &encode_add_pair_cuda);
   m.def("decode_add_pair_cuda", &decode_add_pair_cuda);
+  m.def("packed_pair_conv2d_cuda", &packed_pair_conv2d_cuda);
   m.def("unpack_cuda", &unpack_cuda);
   m.def("threshold_pack_cuda", &threshold_pack_cuda);
   m.def("packed_linear_cuda", &packed_linear_cuda);

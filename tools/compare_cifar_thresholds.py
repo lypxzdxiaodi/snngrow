@@ -22,6 +22,9 @@ cuDNN geometry or the default SJ CuPy compiler flags. A dedicated separate
 control disables CuPy contraction.
 --probe-cudnn adds a small-map control with a zero row on the input
 and filter, keeping cuDNN enabled. It requires --native-fp32.
+--local-plif adds a model-local CuPy charge control with the original
+compiler options, enabling --native-fp32 and --probe-cudnn. --require-local
+also checks flips, logits, loss, gradient L2 and absolute BN error <= 1e-6.
 --factorize adds independent controls for cell and BN precision, master
 weights, gradient rounding, native convolution layout and SJ CuPy FMA.
 It includes --ablate-cupy. --repeat-plif reruns the ordered SJ CuPy
@@ -37,7 +40,8 @@ from math import isfinite, prod
 import torch
 from torch.nn.functional import cross_entropy
 
-from snngrow.experimental import FP32Readout, PackedResNet
+from snngrow.experimental import FP32Readout, PackedPLIFCell, PackedResNet
+from snngrow.experimental.amp import rounded_cupy_plif
 from . import benchmark_cifar_training as training
 from . import compare_cifar, diagnose_cifar, train_cifar
 from .resnet_reference import (_fire, has_atgf, ordered_current, ordered_sj_model,
@@ -268,7 +272,8 @@ def _reference(model, name, x, labels, packed, expected, keys, *, policy, dtype,
 
 
 def _measure(model, models, spikes, labels, original, ablate, dtype, scale, factorize=False,
-             repeat_plif=False, *, native_fp32=False, probe_small=False, probe_cudnn=False):
+             repeat_plif=False, *, native_fp32=False, probe_small=False, probe_cudnn=False,
+             local_plif=False):
     from spikingjelly.activation_based import functional
 
     @torch.no_grad()
@@ -311,6 +316,9 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
     if probe_cudnn:
         cases.extend([("cudnn_pad_row", "pad_row", False, False),
                       ("cudnn_pad_row_no_fma", "pad_row", True, True)])
+    plif = isinstance(model.stem.cell, PackedPLIFCell)
+    if local_plif and plif:
+        cases.append(("local_plif", "pad_row", False, True))
     for kind, policy, precise, cupy_only in cases:
         rows[kind] = {}
         methods = ("sj_cupy",) if cupy_only else ("torch", "sj_torch", "sj_cupy")
@@ -324,14 +332,19 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
             def evaluate(fp32_cells=False, cell_grads=None):
                 reset(ref)
                 try:
-                    with _compiler(precise and backend == "sj_cupy",
-                                   enable_fma=kind == "ordered_fma"):
-                        return _reference(ref, backend, x, labels, packed, expected, keys,
+                    local = kind == "local_plif"
+                    scope = (rounded_cupy_plif(ref, require_all=True) if local else
+                             _compiler(precise and backend == "sj_cupy", enable_fma=kind == "ordered_fma"))
+                    with scope as cells:
+                        result = _reference(ref, backend, x, labels, packed, expected, keys,
                                           policy=policy, dtype=dtype, scale=scale,
                                           fp32_cells=fp32_cells or kind in ("cells", "bn_cells"),
                                           fp32_bn=kind == "bn_cells", details=factorize or cell_grads is not None,
                                           cell_grads=cell_grads,
                                           pair=pair if kind in ("cast", "matched") else None)
+                    if local:
+                        result["rounded_cells"] = len(cells)
+                    return result
                 finally:
                     if ref is not model:
                         functional.reset_net(ref)
@@ -364,6 +377,10 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
             else:
                 continue
             rows[kind]["sj_cupy_fp32_cells"] = evaluate(fp32_cells=True)
+    if local_plif and not plif:
+        # No PLIF charge to modify. Do not re-run the same IF network.
+        rows["local_plif"] = {"sj_cupy": dict(rows["cudnn_pad_row"]["sj_cupy"],
+                                              rounded_cells=0, reused_if=True)}
     if pair:
         raise RuntimeError("unpaired cast controls")
     return dict(packed_logits_dtype=str(logits.dtype),
@@ -372,7 +389,7 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
 
 
 def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_plif=False,
-             native_fp32=False, probe_small=False, probe_cudnn=False):
+             native_fp32=False, probe_small=False, probe_cudnn=False, local_plif=False):
     model = PackedResNet(**train_cifar._model_config(cfg), backend="cuda")
     model.load_state_dict(state["model"], strict=True)
     model.cuda().train()
@@ -393,7 +410,7 @@ def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_pli
                          **_measure(model, models, spikes, labels.cuda(), buffers, ablate, dtype,
                                     scale, factorize, repeat_plif,
                                     native_fp32=native_fp32, probe_small=probe_small,
-                                    probe_cudnn=probe_cudnn)))
+                                    probe_cudnn=probe_cudnn, local_plif=local_plif)))
     if len(rows) != cfg.max_eval_batches - skip:
         raise ValueError("requested range exceeds split")
     return dict(dataset=cfg.dataset, model=cfg.model, epoch=state["epoch"],
@@ -438,6 +455,25 @@ def _check(rows, max_l2):
                 raise AssertionError(f"fixed PLIF scalar gradients changed at batch {row['batch']}")
 
 
+def check_local_alignment(rows, max_grad_l2, *, max_bn_abs=1e-6):
+    """Check each local dense control against its own packed training pass."""
+    if not rows or any(not isfinite(x) or x < 0 for x in (max_grad_l2, max_bn_abs)):
+        raise ValueError("expected nonempty results and finite nonnegative tolerances")
+    for row in rows:
+        for backend in ("torch", "sj_torch", "sj_cupy"):
+            key = "local_plif" if backend == "sj_cupy" else "cudnn_pad_row"
+            result = row[key][backend]
+            if backend == "sj_cupy":
+                cells = result["rounded_cells"]
+                if cells < 0 or (cells == 0) != result.get("reused_if", False):
+                    raise ValueError("missing local PLIF charge evidence")
+            grad = result["grad_l2"]
+            if (result["flips"] or result["max_abs_logits"] or result["loss_delta"]
+                    or not 0 <= result["max_abs_bn"] <= max_bn_abs
+                    or grad is None or not 0 <= grad <= max_grad_l2):
+                raise AssertionError(f"local control diverged at batch {row['batch']} / {backend}")
+
+
 def main(argv=None):
     import cupy
     from spikingjelly import configure
@@ -446,6 +482,10 @@ def main(argv=None):
     parser.add_argument("--loss-scale", type=float)
     parser.add_argument("--fp32-readout", action=argparse.BooleanOptionalAction, default=None,
                         help="keep classifier FP32 on all backends, isolate AMP readout gradients")
+    parser.add_argument("--local-plif", action="store_true",
+                        help="use a separate local FP32 PLIF charge control with stock SJ options")
+    parser.add_argument("--require-local", type=float, metavar="MAX_GRAD_L2",
+                        help="check local controls for exact spikes/logits/loss and BN error <= 1e-6")
     parser.add_argument("--native-fp32", action="store_true",
                         help="also test FP32 accumulation and neurons on original cuDNN shapes")
     parser.add_argument("--probe-cudnn", action="store_true",
@@ -464,6 +504,12 @@ def main(argv=None):
                         help="require zero flips, exact logits/BN and bounded relative gradient L2")
     options, rest = parser.parse_known_args(argv)
     dtype = {"off": None, "fp16": torch.float16, "bf16": torch.bfloat16}[options.amp]
+    if options.require_local is not None:
+        if not isfinite(options.require_local) or options.require_local < 0:
+            parser.error("--require-local needs a finite nonnegative relative gradient tolerance")
+        options.local_plif = True
+    if options.local_plif:
+        options.native_fp32 = options.probe_cudnn = True
     if options.probe_cudnn and not options.native_fp32:
         parser.error("--probe-cudnn requires --native-fp32")
     if options.probe_small and not options.native_fp32:
@@ -497,7 +543,7 @@ def main(argv=None):
         with torch.backends.cudnn.flags(enabled=True, benchmark=False, deterministic=True, allow_tf32=False):
             report = _analyze(cfg, state, options.skip, options.ablate_cupy, dtype, scale,
                               options.factorize, options.repeat_plif, options.native_fp32,
-                              options.probe_small, options.probe_cudnn)
+                              options.probe_small, options.probe_cudnn, options.local_plif)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = previous
     if options.native_fp32:
@@ -512,6 +558,11 @@ def main(argv=None):
             "and filter for 3x3 stride-1 convolutions on 4x4, 8x8 and 16x16 inputs. No stream "
             "decomposition. cudnn_pad_row_no_fma additionally disables SJ CuPy contraction. "
             "Neither probe participates in the ordered alignment check.")
+    if options.local_plif:
+        report["local_plif_protocol"] = (
+            "Use cudnn_pad_row for torch and SJ torch. SJ CuPy uses the same dense convolution "
+            "and rounds the PLIF charge multiply locally. Keep original compiler flags and BPTT. "
+            "Reuse the unmodified SJ CuPy padded run for IF-only models.")
     if options.probe_small:
         report["probe_16_protocol"] = (
             "Use native_fp32 for torch and SJ torch and native_fp32_no_fma for SJ CuPy. "
@@ -558,6 +609,8 @@ def main(argv=None):
         f.write("\n")
     if limit is not None:
         _check(report["batches"], limit)
+    if options.require_local is not None:
+        check_local_alignment(report["batches"], options.require_local)
     return report
 
 
