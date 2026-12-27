@@ -10,6 +10,43 @@ template <int W>
 using Row = std::conditional_t<W == 32, uint32_t,
             std::conditional_t<W == 16, uint16_t, uint8_t>>;
 
+// Each bit gates up to three neighboring horizontal taps on two filters.
+// Group the additions under a single predicate. Visit bits from left to
+// right so each individual tap still consumes dY in increasing x order.
+// A closed gate must skip the add itself, including for non-finite dY.
+template <int Bit, int V>
+__device__ __forceinline__ void add_window(float* a, float* b, const Pixels<V> (&g)[2],
+                                           unsigned gates) {
+    constexpr int first = Bit < V ? 0 : Bit - V + 1;
+    constexpr int last = Bit < 2 ? Bit : 2;
+    constexpr int j = Bit - first;
+    constexpr unsigned mask = 1u << Bit;
+    a += first;
+    b += first;
+    if constexpr (last == first) {
+        asm("{ .reg .pred p; .reg .b32 bits; and.b32 bits, %4, %5; setp.ne.u32 p, bits, 0; "
+            "@p add.rn.f32 %0, %0, %2; @p add.rn.f32 %1, %1, %3; }"
+            : "+f"(a[0]), "+f"(b[0])
+            : "f"(g[0].value[j]), "f"(g[1].value[j]), "r"(gates), "r"(mask));
+    } else if constexpr (last == first + 1) {
+        asm("{ .reg .pred p; .reg .b32 bits; and.b32 bits, %8, %9; setp.ne.u32 p, bits, 0; "
+            "@p add.rn.f32 %0, %0, %4; @p add.rn.f32 %1, %1, %5; "
+            "@p add.rn.f32 %2, %2, %6; @p add.rn.f32 %3, %3, %7; }"
+            : "+f"(a[0]), "+f"(a[1]), "+f"(b[0]), "+f"(b[1])
+            : "f"(g[0].value[j]), "f"(g[0].value[j-1]),
+              "f"(g[1].value[j]), "f"(g[1].value[j-1]), "r"(gates), "r"(mask));
+    } else {
+        asm("{ .reg .pred p; .reg .b32 bits; and.b32 bits, %12, %13; setp.ne.u32 p, bits, 0; "
+            "@p add.rn.f32 %0, %0, %6;  @p add.rn.f32 %1, %1, %7; "
+            "@p add.rn.f32 %2, %2, %8;  @p add.rn.f32 %3, %3, %9; "
+            "@p add.rn.f32 %4, %4, %10; @p add.rn.f32 %5, %5, %11; }"
+            : "+f"(a[0]), "+f"(a[1]), "+f"(a[2]), "+f"(b[0]), "+f"(b[1]), "+f"(b[2])
+            : "f"(g[0].value[j]), "f"(g[0].value[j-1]), "f"(g[0].value[j-2]),
+              "f"(g[1].value[j]), "f"(g[1].value[j-1]), "f"(g[1].value[j-2]),
+              "r"(gates), "r"(mask));
+    }
+}
+
 // All images in a lane have the same spatial offset. Keep two adjacent
 // input and two output channels live so each filter bit and its dY vector
 // are consumed twice. Use the original spatial partition and warp order.
@@ -33,16 +70,15 @@ __global__ void same(const Row<W>* __restrict__ data,
                 for (int r = 0; r < 3; ++r) {
                     const Row<W> line = unsigned(y + r - 1) < W ? row[r - 1] : 0;
                     const unsigned gates = row_window(line, x);
-                    #pragma unroll
-                    for (int s = 0; s < 3; ++s) {
-                        #pragma unroll
-                        for (int j = 0; j < V; ++j) {
-                            if (gates & (1u << (s+j))) {
-                                #pragma unroll
-                                for (int o = 0; o < 2; ++o)
-                                    sums[o][i][3*r+s] += g[o].value[j];
-                            }
-                        }
+                    float* a = &sums[0][i][3 * r];
+                    float* b = &sums[1][i][3 * r];
+                    add_window<0, V>(a, b, g, gates);
+                    add_window<1, V>(a, b, g, gates);
+                    add_window<2, V>(a, b, g, gates);
+                    add_window<3, V>(a, b, g, gates);
+                    if constexpr (V == 4) {
+                        add_window<4, V>(a, b, g, gates);
+                        add_window<5, V>(a, b, g, gates);
                     }
                 }
             }

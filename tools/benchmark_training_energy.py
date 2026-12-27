@@ -6,6 +6,9 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_training_energy --device-index 
 
 Start independent fine-tuning runs from the same weights with fresh SGD.
 Use --methods graph_sgd for packed capture with SGD on full batches.
+Reserved peaks include live tensors, CUDA Graph pools and allocator caches,
+including reusable warmup allocations. They exclude driver and CuPy memory.
+Start a separate process for each backend to isolate allocator history.
 Include data iteration, H2D, encoding, dense adaptation,
 reset, CE, backward, SGD and metrics. Report validation separately. Setup,
 warmup and saving reports are excluded. No extrapolation to a 100-epoch job.
@@ -140,6 +143,8 @@ def _phase(model, name, cfg, loader, rng, opt, board, duty, limit, graph=None):
     delta = board.energy() - initial
     board.sample()
     result = _aggregate(rows, elapsed, delta, torch.cuda.max_memory_allocated(), training)
+    # Resetting peaks keeps the graph pool and cache. Include both here.
+    result["peak_reserved_MiB"] = torch.cuda.max_memory_reserved() / 2**20
     if not limit and result["samples"] != len(loader.dataset):
         raise RuntimeError("incomplete epoch")
     result["input_sha256"] = digest.hexdigest()
@@ -173,12 +178,14 @@ def _one(name, cfg, state, board, opts):
             raise ValueError("capture needs a complete validation batch")
         cool(board)
         torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
         initial = board.energy()
         setup = time.perf_counter()
         example = train_cifar._encode(cfg, images.cuda(), train_cifar._eval_rng(cfg))
         graph = PackedTrainingGraph(model, example, labels.cuda(), optimizer=opt, compact_pool=True)
         torch.cuda.synchronize()
-        setup = dict(seconds=time.perf_counter() - setup, energy_J=(board.energy() - initial) / 1000)
+        setup = dict(seconds=time.perf_counter() - setup, energy_J=(board.energy() - initial) / 1000,
+                     peak_reserved_MiB=torch.cuda.max_memory_reserved() / 2**20)
         board.sample()
         del example
     del images, labels

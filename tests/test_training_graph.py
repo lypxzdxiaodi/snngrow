@@ -51,6 +51,25 @@ def test_compact_pool_respects_allocator_split_limit():
     assert _slab_bytes(22 * mib + 1, 24 * mib) == 0
 
 
+def test_compact_refinements_use_large_pool_and_respect_local_bounds():
+    from snngrow.experimental.training_graph import _refine_sizes, _pool_sizes
+
+    mib = 1 << 20
+    estimate = 106 * mib
+    coarse = set(_pool_sizes(estimate, -1))
+    sizes = _refine_sizes(estimate, -1, 208 * mib, 10 * mib)
+    assert sizes[0] == 174 * mib
+    assert 0 < len(sizes) <= 2 and not coarse.intersection(sizes)
+    for size in sizes:
+        assert size % (2 * mib) == 0 and size + 10 * mib < 208 * mib
+        grant = dict(profile="local", seed_bytes=size, baseline_bytes=238 * mib)
+        assert _pool_hint(grant, "local", estimate, -1) == (estimate, size, 238 * mib)
+        assert _pool_hint(grant, "local", estimate, size) is None
+        assert _pool_hint(grant, "local", estimate // 2, -1) is None
+    assert _refine_sizes(estimate, -1, 20 * mib, 16 * mib) == []
+    assert all(s < 150 * mib for s in _refine_sizes(estimate, 150 * mib, 208 * mib, 10 * mib))
+
+
 def test_pool_hint_must_be_a_local_candidate():
     mib = 1 << 20
     estimate = 64 * mib
@@ -209,6 +228,17 @@ def test_compact_pool_numerics_and_release(capture_sgd):
                 assert stats["capture_records"] in (len(stats["pool_trials"]), len(stats["pool_trials"]) + 1)
                 sizes = dict(stats["pool_trials"])
                 assert 0 in sizes and sizes[stats["pool_seed_bytes"]] == min(sizes.values())
+                assert len(stats["refined_seeds_bytes"]) <= 2
+                assert set(stats["refined_seeds_bytes"]).issubset(sizes)
+                assert min(sizes.values()) <= stats["coarse_reserved_bytes"]
+                assert stats["capture_reserved_bytes"] == min(sizes.values())
+                assert stats["capture_small_pool_bytes"] <= stats["capture_reserved_bytes"]
+                segments = torch.cuda.memory_snapshot()
+                if segments and "segment_pool_id" in segments[0]:
+                    pool = graph._graph.pool()
+                    actual = sum(s["total_size"] for s in segments
+                                 if s["segment_pool_id"] == pool)
+                    assert actual == stats["capture_reserved_bytes"]
             assert stats["capture_reserved_bytes"] >= stats["pool_seed_bytes"]
         else:
             assert stats["pool_seed_bytes"] == 0

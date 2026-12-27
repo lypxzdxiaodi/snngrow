@@ -50,7 +50,8 @@ class _GateWeight(torch.autograd.Function):
         return dw, None
 
 
-def dense_gate_conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
+def dense_gate_conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1,
+                      *, pad_kernel_row=False):
     """Native-layout numerical reference for packed CUDA autocast.
 
     This is a dense torch convolution for independent comparisons or dense
@@ -61,6 +62,12 @@ def dense_gate_conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1,
     state and the caller's TF32, cuDNN and reduction settings are preserved.
     Disable TF32 separately for full-precision comparisons. Per-tap addition
     order and neuron FMA can still cause threshold flips.
+
+    With pad_kernel_row=True, append a zero row to the effective filter and
+    a matching zero border to the input. For example, a 3x3 filter becomes
+    4x3 without shifting the receptive field or changing the output shape.
+    This can change the cuDNN reduction on small maps. It costs extra storage
+    and work, and does not guarantee a particular algorithm or precision.
     """
     if (not isinstance(input, torch.Tensor) or input.dtype != torch.float32
             or weight.dtype != torch.float32 or (bias is not None and bias.dtype != torch.float32)):
@@ -71,5 +78,15 @@ def dense_gate_conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1,
         if dtype not in (torch.float16, torch.bfloat16):
             raise TypeError("expected FP16 or BF16 CUDA autocast")
         weight = _GateWeight.apply(weight, dtype)
+    if not isinstance(pad_kernel_row, bool):
+        raise TypeError("pad_kernel_row must be a bool")
     with torch.autocast(input.device.type, enabled=False):
+        if pad_kernel_row:
+            if isinstance(padding, str):
+                raise ValueError("pad_kernel_row requires numeric padding")
+            # Increasing kernel height by one increases its effective height
+            # by dilation[0]. Preserve all output centers, including borders.
+            extra = dilation if isinstance(dilation, int) else dilation[0]
+            input = torch.nn.functional.pad(input, (0, 0, 0, extra))
+            weight = torch.nn.functional.pad(weight, (0, 0, 0, 1))
         return torch.nn.functional.conv2d(input, weight, bias, stride, padding, dilation, groups)

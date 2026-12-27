@@ -97,3 +97,20 @@ def test_graph_setup_is_separate_and_not_double_counted():
     b["train"]["graph_updates"] = 2
     with pytest.raises(ValueError, match="counters"):
         summarize([data])
+
+
+def test_training_reservation_is_separate_and_optional():
+    data = fixture("saved")
+    a, b = [e["train"] for e in data["results"]["saved"]]
+    assert "peak_reserved_MiB" not in summarize([data])["results"]["saved"]
+    a["peak_reserved_MiB"] = 208
+    with pytest.raises(ValueError, match="incomplete"):
+        summarize([data])
+    b["peak_reserved_MiB"] = 310
+    result = summarize([data])["results"]["saved"]
+    assert result["peak_reserved_MiB"] == 310
+    assert result["peak_allocated_MiB"] == 100
+    for bad in [20, float("nan"), float("inf")]:
+        b["peak_reserved_MiB"] = bad
+        with pytest.raises(ValueError, match="reserved"):
+            summarize([data])

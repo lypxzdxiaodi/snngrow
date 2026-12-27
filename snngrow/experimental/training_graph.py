@@ -84,14 +84,50 @@ def _pool_sizes(estimate, limit):
                          for ratio in (0, .5, .75, 1., 1.0625, 1.125, 1.25))
 
 
+def _extra_sizes(estimate, limit):
+    # One eighth of the local warmup estimate per bin. A saved size must
+    # still be reproducible locally and never exceed twice that estimate.
+    coarse = _pool_sizes(estimate, limit)
+    return {size for i in range(5, 17)
+            if (size := _slab_bytes(estimate * i // 8, limit)) not in coarse}
+
+
+def _refine_sizes(estimate, limit, reserved, small):
+    # A large slab cannot absorb small-pool allocations. Target 7/8 of
+    # the measured large footprint, leaving room for fragmentation.
+    # Only the actual allocator result can improve the incumbent.
+    large = reserved - small
+    target = large * 7 // 8
+    eligible = (s for s in _extra_sizes(estimate, limit) if s < large)
+    return sorted(eligible, key=lambda s: (abs(s - target), s))[:2]
+
+
+def _resident_pool(graph, device):
+    # Process-wide cumulative reservations may include non-graph work or
+    # temporary segments. Prefer actual segments still owned by this pool.
+    # Older PyTorch snapshots have no segment owner information.
+    if torch.cuda.get_allocator_backend() != "native":
+        return None
+    owner = graph.pool()
+    if owner == (0, 0):
+        return None
+    segments = [s for s in torch.cuda.memory_snapshot()
+                if s["device"] == device.index and s.get("segment_pool_id") == owner]
+    if not segments:
+        return None
+    return (sum(s["total_size"] for s in segments),
+            sum(s["total_size"] for s in segments if s["segment_type"] == "small"))
+
+
 def _pool_hint(hint, fingerprint, estimate, limit):
     # Never let a checkpoint request an arbitrary allocation. Require a
-    # candidate the current warmup would actually try, including split limits.
+    # candidate from the local search grid, including split limits.
     if not isinstance(hint, dict) or hint.get("profile") != fingerprint or not estimate:
         return None
     seed, baseline = hint.get("seed_bytes"), hint.get("baseline_bytes")
     if (type(seed) is not int or type(baseline) is not int or baseline <= 0
-            or seed > baseline or seed not in _pool_sizes(estimate, limit)):
+            or seed > baseline or (seed not in _pool_sizes(estimate, limit)
+                                   and seed not in _extra_sizes(estimate, limit))):
         return None
     return estimate, seed, baseline
 
@@ -260,7 +296,12 @@ class PackedTrainingGraph:
 
     compact_pool=True measures several native allocator segment sizes at
     capture time and retains only the selected graph. This trades longer
-    setup for lower reserved memory. Saved native BN blocks retain the
+    setup for lower reserved memory. A cold search can try two additional
+    sizes based on the large segments in the best initial capture. When
+    segment ownership is available, reuse_stats["pool_snapshot"] is true
+    and capture_reserved_bytes counts resident segments in this graph pool.
+    Otherwise it estimates them from cumulative allocator reservations.
+    Saved native BN blocks retain the
     convolution result and regenerate the temporal trajectory in backward,
     without a second convolution or running-stat update. Replay does not
     recalibrate. An equivalent graph built in the same process can reuse
@@ -417,6 +458,10 @@ class PackedTrainingGraph:
                        for m in self._modules if isinstance(m, PackedConv2d)]
 
             records = 0
+            small_bytes = {}
+            measured_pool = {}
+            refined = []
+            coarse_reserved = None
 
             def record(size):
                 nonlocal records
@@ -425,7 +470,7 @@ class PackedTrainingGraph:
                 adjoints.clear()
                 self._graph = torch.cuda.CUDAGraph()
                 if self.compact_pool:
-                    start = torch.cuda.memory_stats(self.device)["reserved_bytes.all.allocated"]
+                    before = torch.cuda.memory_stats(self.device)
                 context = torch.cuda.graph if records == 1 else _recapture
                 with context(self._graph, stream=side):
                     if size:
@@ -441,7 +486,16 @@ class PackedTrainingGraph:
                     with _recapture(self._update, stream=side, pool=self._graph.pool()):
                         self._sgd.record(self._grads)
                 if self.compact_pool:
-                    return torch.cuda.memory_stats(self.device)["reserved_bytes.all.allocated"] - start
+                    resident = _resident_pool(self._graph, self.device)
+                    measured_pool[size] = resident is not None
+                    if resident is not None:
+                        total, small_bytes[size] = resident
+                        return total
+                    after = torch.cuda.memory_stats(self.device)
+                    small_key = "reserved_bytes.small_pool.allocated"
+                    total_key = "reserved_bytes.all.allocated"
+                    small_bytes[size] = after[small_key] - before[small_key]
+                    return after[total_key] - before[total_key]
 
             def release():
                 if self._sgd:
@@ -456,12 +510,19 @@ class PackedTrainingGraph:
             hit = rejected = False
             estimate = seed
             fingerprint = _profile_id(key) if key is not None else None
-            if estimate and torch.cuda.mem_get_info(self.device)[0] >= 3 * estimate:
+            free = torch.cuda.mem_get_info(self.device)[0] if estimate else 0
+            if estimate and free >= 3 * estimate:
                 limit = torch.cuda.memory_stats(self.device)["max_split_size"]
                 if cached is None:
                     cached = _pool_hint(pool_plan, fingerprint, estimate, limit)
                     if cached is not None:
                         source = "checkpoint"
+                if (cached is not None and cached[1] in _extra_sizes(estimate, limit)
+                        and cached[1] + cached[2] > free):
+                    # A previously safe extension of the coarse grid may be
+                    # too large alongside the current model. Search afresh.
+                    cached = None
+                    source = "low_headroom"
                 if cached is not None:
                     seed, baseline = cached[1:]
                     reserved = record(seed)
@@ -492,6 +553,18 @@ class PackedTrainingGraph:
                             continue
                         release()
                         trials[size] = record(size)
+                        last = size
+                    winner = min(trials, key=trials.get)
+                    coarse_reserved = trials[winner]
+                    # Probe the closest candidate last to avoid rerecording
+                    # it when it wins. Never overlap two private pools.
+                    extras = _refine_sizes(estimate, limit, coarse_reserved, small_bytes[winner])
+                    for size in reversed(extras):
+                        if size >= min(trials.values()) or size + trials[0] > free:
+                            continue
+                        release()
+                        trials[size] = record(size)
+                        refined.append(size)
                         last = size
                     seed = min(trials, key=trials.get)
                     if seed == last:
@@ -534,6 +607,10 @@ class PackedTrainingGraph:
                                     pool_trials=[[k, v] for k, v in trials.items()],
                                     pool_pruned_bytes=pruned, pool_search_us=search_us,
                                     capture_reserved_bytes=reserved, capture_records=records,
+                                    capture_small_pool_bytes=small_bytes[seed],
+                                    pool_snapshot=measured_pool[seed],
+                                    coarse_reserved_bytes=coarse_reserved,
+                                    refined_seeds_bytes=refined,
                                     pool_cache_hit=hit, pool_cache_rejected=rejected)
 
     @torch.no_grad()

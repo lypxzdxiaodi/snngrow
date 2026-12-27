@@ -519,7 +519,10 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             // once per warp, avoiding two or three tests per input channel.
             // The gates themselves remain exact for every output position.
             if (tied == 0 && planes == 0xffffffffu) {
-                #pragma unroll 2
+                // Four channels keep the two-stream gate issue loop full.
+                // Three streams need more predicates per channel.
+                constexpr int dense_unroll = triple ? 2 : 4;
+                #pragma unroll dense_unroll
                 for (int c = 0; c < chunk; ++c) {
                     if constexpr (triple)
                         add_triple_channel<3>(sum, filter, tile, c, y, x);
@@ -528,11 +531,24 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 }
                 continue;
             }
-            // Keep the larger unrolled loop when this whole warp is tied.
-            // Mixed stripes take the per-channel decisions below.
-            if (tied == 0xffffffffu) {
-                constexpr int repeat = triple ? 2 : 4;
-                #pragma unroll repeat
+            if constexpr (full) {
+                // A tied channel without a second-plane bit is empty.
+                // A differing bit proves that at least one input fired.
+                const unsigned live = planes | ~tied;
+                if (!live) continue;
+                if (!planes) {
+                    #pragma unroll 2
+                    for (int c = 0; c < chunk; ++c)
+                        if (live & (1u << c))
+                            add_pair_channel<1>(sum, filter, tile, c, y, x);
+                    continue;
+                }
+            }
+            // For pairs, only take the all-tied loop when every channel
+            // fires. Otherwise retain the empty-channel skips below.
+            if (tied == 0xffffffffu && (triple || planes == 0xffffffffu)) {
+                // A shorter loop keeps both paths hot on mixed stripes.
+                #pragma unroll 2
                 for (int c = 0; c < chunk; ++c)
                     tied_channel<S>(sum, filter, tile, c, y, x);
                 continue;
@@ -554,6 +570,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
         } else if constexpr (full) {
             #pragma unroll 2
             for (int c = 0; c < chunk; ++c) {
+                if ((tied & ~planes) & (1u << c)) continue;
                 if (tied & (1u << c))
                     tied_channel<S>(sum, filter, tile, c, y, x);
                 else if (planes & (1u << c))

@@ -2,6 +2,7 @@
 """Opt-in research APIs. No replacement of the stable SNNGrow backend."""
 from . import _ops as _ops
 from .packed import PackedSpikes
+from .transport import PackedAddPair
 from .amp import FP32Readout, dense_gate_conv2d
 from .multiply import packed_mul
 from .linear import PackedLinear, linear_reference, packed_linear
@@ -30,6 +31,7 @@ from .reduce import (PackedGlobalSumPool2d, PackedGlobalAvgPool2d,
 __all__ = [
     "FP32Readout",
     "dense_gate_conv2d",
+    "PackedAddPair",
     "PackedSpikes", "PackedLinear", "PackedConv2d", "PackedSigmoid", "PackedLIFCell",
     "PackedIFCell", "PackedPLIFCell", "PackedBatchNorm2d", "packed_batch_norm2d",
     "PackedIFSequence", "PackedPLIFSequence", "packed_temporal",

@@ -20,6 +20,8 @@ features. Native rows in this mode keep native convolutions and neurons.
 accumulation, BN, neurons and dWeight without changing AMP gate rounding,
 cuDNN geometry or the default SJ CuPy compiler flags. A dedicated separate
 control disables CuPy contraction.
+--probe-cudnn adds a small-map control with a zero row on the input
+and filter, keeping cuDNN enabled. It requires --native-fp32.
 --factorize adds independent controls for cell and BN precision, master
 weights, gradient rounding, native convolution layout and SJ CuPy FMA.
 It includes --ablate-cupy. --repeat-plif reruns the ordered SJ CuPy
@@ -266,7 +268,7 @@ def _reference(model, name, x, labels, packed, expected, keys, *, policy, dtype,
 
 
 def _measure(model, models, spikes, labels, original, ablate, dtype, scale, factorize=False,
-             repeat_plif=False, *, native_fp32=False, probe_small=False):
+             repeat_plif=False, *, native_fp32=False, probe_small=False, probe_cudnn=False):
     from spikingjelly.activation_based import functional
 
     @torch.no_grad()
@@ -306,6 +308,9 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
     if probe_small:
         cases.extend([("probe_16", "probe16", True, False),
                       ("probe_8_16", "probe8_16", True, False)])
+    if probe_cudnn:
+        cases.extend([("cudnn_pad_row", "pad_row", False, False),
+                      ("cudnn_pad_row_no_fma", "pad_row", True, True)])
     for kind, policy, precise, cupy_only in cases:
         rows[kind] = {}
         methods = ("sj_cupy",) if cupy_only else ("torch", "sj_torch", "sj_cupy")
@@ -367,7 +372,7 @@ def _measure(model, models, spikes, labels, original, ablate, dtype, scale, fact
 
 
 def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_plif=False,
-             native_fp32=False, probe_small=False):
+             native_fp32=False, probe_small=False, probe_cudnn=False):
     model = PackedResNet(**train_cifar._model_config(cfg), backend="cuda")
     model.load_state_dict(state["model"], strict=True)
     model.cuda().train()
@@ -387,7 +392,8 @@ def _analyze(cfg, state, skip, ablate, dtype, scale, factorize=False, repeat_pli
         rows.append(dict(batch=i, samples=len(labels),
                          **_measure(model, models, spikes, labels.cuda(), buffers, ablate, dtype,
                                     scale, factorize, repeat_plif,
-                                    native_fp32=native_fp32, probe_small=probe_small)))
+                                    native_fp32=native_fp32, probe_small=probe_small,
+                                    probe_cudnn=probe_cudnn)))
     if len(rows) != cfg.max_eval_batches - skip:
         raise ValueError("requested range exceeds split")
     return dict(dataset=cfg.dataset, model=cfg.model, epoch=state["epoch"],
@@ -442,6 +448,8 @@ def main(argv=None):
                         help="keep classifier FP32 on all backends, isolate AMP readout gradients")
     parser.add_argument("--native-fp32", action="store_true",
                         help="also test FP32 accumulation and neurons on original cuDNN shapes")
+    parser.add_argument("--probe-cudnn", action="store_true",
+                        help="pad one row for small 3x3 stride-1 convolutions under --native-fp32")
     parser.add_argument("--probe-small", action="store_true",
                         help="compare bypassing cuDNN for 3x3 filters on 16x16 vs 16x16 and 8x8 "
                              "diagnostic, with CuPy neuron FMA disabled (requires --native-fp32)")
@@ -456,6 +464,8 @@ def main(argv=None):
                         help="require zero flips, exact logits/BN and bounded relative gradient L2")
     options, rest = parser.parse_known_args(argv)
     dtype = {"off": None, "fp16": torch.float16, "bf16": torch.bfloat16}[options.amp]
+    if options.probe_cudnn and not options.native_fp32:
+        parser.error("--probe-cudnn requires --native-fp32")
     if options.probe_small and not options.native_fp32:
         parser.error("--probe-small requires --native-fp32")
     if options.native_fp32 and dtype is None:
@@ -487,7 +497,7 @@ def main(argv=None):
         with torch.backends.cudnn.flags(enabled=True, benchmark=False, deterministic=True, allow_tf32=False):
             report = _analyze(cfg, state, options.skip, options.ablate_cupy, dtype, scale,
                               options.factorize, options.repeat_plif, options.native_fp32,
-                              options.probe_small)
+                              options.probe_small, options.probe_cudnn)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = previous
     if options.native_fp32:
@@ -496,6 +506,12 @@ def main(argv=None):
             "BN and neurons. Original SJ CuPy compiler flags except native_fp32_no_fma. "
             "Unmodified native and aligned ordered controls retained. The strict alignment "
             "threshold applies only to ordered.")
+    if options.probe_cudnn:
+        report["cudnn_pad_row_protocol"] = (
+            "As native_fp32, with cuDNN enabled. Add one trailing zero row to the input "
+            "and filter for 3x3 stride-1 convolutions on 4x4, 8x8 and 16x16 inputs. No stream "
+            "decomposition. cudnn_pad_row_no_fma additionally disables SJ CuPy contraction. "
+            "Neither probe participates in the ordered alignment check.")
     if options.probe_small:
         report["probe_16_protocol"] = (
             "Use native_fp32 for torch and SJ torch and native_fp32_no_fma for SJ CuPy. "

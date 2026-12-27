@@ -158,6 +158,12 @@ def ordered_dense_conv2d(x, weight, stride, padding, streams=1, *, policy="order
     'single' and 'multi' apply ordered reductions only to the selected
     stream count. All policies use the same unmodified input counts.
     """
+    if policy == "pad_row":
+        # Same count arithmetic, no interleaving or split reductions. Keep
+        # native stride-2 kernels and the caller's cuDNN flags throughout.
+        use = (x.shape[-2:] in ((4, 4), (8, 8), (16, 16)) and weight.shape[-2:] == (3, 3)
+               and stride in (1, (1, 1)))
+        return dense_gate_conv2d(x, weight, stride=stride, padding=padding, pad_kernel_row=use)
     if policy not in ("ordered", "single", "multi", "matched", "probe16", "probe8_16", "cast", "master"):
         raise ValueError("unsupported dense convolution policy")
     if policy in ("matched", "probe16", "probe8_16"):

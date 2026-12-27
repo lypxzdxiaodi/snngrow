@@ -37,6 +37,10 @@ def _verify(row, train, graph=False):
             or row["active_seconds"] > row["seconds"]
             or not 0 <= row["top1"] <= 100 or not isfinite(row["loss"])):
         raise ValueError("invalid phase counters or scores")
+    if "peak_reserved_MiB" in row:
+        reserved = row["peak_reserved_MiB"]
+        if not isfinite(reserved) or not 0 < row["peak_allocated_MiB"] <= reserved:
+            raise ValueError("invalid reserved memory peak")
     digest = row["input_sha256"]
     if not isinstance(digest, str) or len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
         raise ValueError("expected an input digest for every phase")
@@ -60,6 +64,16 @@ def _totals(epochs, graph=False):
         timing = dict(graph_updates=sum(x["graph_updates"] for x in tr),
                       eager_updates=sum(x["eager_updates"] for x in tr), graph_setup=setup,
                       step_images_s=1000 * samples / sum(x["step_ms"] for x in tr))
+    # Older reports lack allocator reservation data. Never substitute
+    # active allocation peaks for the graph pool and allocator cache.
+    if any("peak_reserved_MiB" in row for row in tr):
+        if not all("peak_reserved_MiB" in row for row in tr):
+            raise ValueError("incomplete training reservation measurements")
+        timing["peak_reserved_MiB"] = max(row["peak_reserved_MiB"] for row in tr)
+    if graph and "peak_reserved_MiB" in setup:
+        peak = setup["peak_reserved_MiB"]
+        if not isfinite(peak) or peak <= 0:
+            raise ValueError("invalid capture reservation")
     return dict(train_samples=samples, updates=sum(x["updates"] for x in tr),
                 train_active_images_s=samples / active, train_wall_images_s=samples / elapsed,
                 active_fraction=active / elapsed,

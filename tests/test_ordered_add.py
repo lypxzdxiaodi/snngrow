@@ -337,3 +337,42 @@ def test_wide_single_matches_ordered_zero_residual(ext, dtype):
         actual = single(spikes, *args)
         target = ext.packed_terms_cuda([spikes, torch.zeros_like(spikes)], *args)
         assert torch.equal(actual.view(torch.int32), target.view(torch.int32))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_dual_empty_and_disjoint_replay(ext, dtype):
+    # Replay must reclassify each stripe on device. A clear intersection
+    # can mean either no contribution or disjoint inputs in that stripe.
+    shape = (64, 64, 32, 32)
+    gen = torch.Generator(device="cuda").manual_seed(919)
+    with torch.cuda.stream(torch.cuda.Stream()):
+        a = torch.zeros(shape, dtype=torch.bool, device="cuda")
+        b = torch.zeros_like(a)
+        buffers = [ext.pack_cuda(a), ext.pack_cuda(b)]
+        w = torch.randn(64, 64, 3, 3, device="cuda", generator=gen).to(dtype)
+        args = buffers, w, shape, (1, 1), (1, 1), (1, 1), 1
+        ext.packed_ordered_cuda(*args)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            result = ext.packed_ordered_cuda(*args)
+
+        def check():
+            for dst, mask in zip(buffers, (a, b)):
+                dst.copy_(ext.pack_cuda(mask))
+            graph.replay()
+            target = ext.packed_terms_cuda(*args)
+            assert torch.equal(result.view(torch.int32), target.view(torch.int32))
+
+        check()
+        # Most channels stay empty. Boundary bits also feed the
+        # vertical halos in the neighbouring stripe and both K tiles.
+        a[:, 31::32, 3::8, 0] = True
+        b[:, ::32, 4::8, -1] = True
+        check()
+        b.copy_(a)
+        check()
+        b[::2, 31::32, 4::8, 0] = True
+        check()
+        a.copy_(torch.rand(shape, device="cuda", generator=gen) < .8)
+        b.copy_(torch.rand(shape, device="cuda", generator=gen) < .8)
+        check()

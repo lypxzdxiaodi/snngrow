@@ -579,3 +579,75 @@ def test_small_probe_scopes_cudnn_to_selected_calls(monkeypatch, width, kernel, 
             assert torch.backends.cudnn.enabled
             torch.autograd.grad(y.sum(), (x, w))
     assert seen == [enabled, kernel != 3 or width not in (8, 16), True]
+
+
+@pytest.mark.parametrize("stride,padding,dilation", [(1, 1, 1), (2, 0, 2),
+                                                       ((1, 2), (2, 1), (2, 1))])
+def test_padded_dense_gate_border_derivatives(stride, padding, dilation):
+    from snngrow.experimental import dense_gate_conv2d
+
+    # Include positive counts, zero, corner pixels and every derivative.
+    x = (torch.arange(3 * 4 * 9 * 8) % 4).float().view(3, 4, 9, 8).requires_grad_()
+    w = (((torch.arange(8 * 2 * 3 * 3) % 7) - 3).float().view(8, 2, 3, 3) / 8).requires_grad_()
+    b = torch.arange(8, dtype=torch.float32, requires_grad=True)
+    args = x, w, b, stride, padding, dilation, 2
+    ref = F.conv2d(*args)
+    out = dense_gate_conv2d(*args, pad_kernel_row=True)
+    torch.testing.assert_close(out, ref, rtol=0, atol=0)
+    dy = (torch.arange(out.numel()) % 3).reshape_as(out).float()
+    for actual, expected in zip(torch.autograd.grad(out, (x, w, b), dy),
+                                torch.autograd.grad(ref, (x, w, b), dy)):
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    with pytest.raises(TypeError, match="pad_kernel_row"):
+        dense_gate_conv2d(x, w, pad_kernel_row="yes")
+    with pytest.raises(ValueError, match="numeric padding"):
+        dense_gate_conv2d(x, w, padding="same", pad_kernel_row=True)
+
+
+@pytest.mark.parametrize("side,k,s,padded", [(8, 3, 1, True), (16, 3, 1, True),
+                                               (16, 3, 2, False), (8, 1, 1, False),
+                                               (32, 3, 1, False), (4, 3, 1, True)])
+def test_cudnn_padding_policy_only_expands_selected_inputs(monkeypatch, side, k, s, padded):
+    from tools import resnet_reference as ref
+    calls = []
+    conv = F.conv2d
+
+    def record(x, w, *args, **kwargs):
+        calls.append((x.shape[-2:], w.shape[-2:], torch.backends.cudnn.enabled))
+        return conv(x, w, *args, **kwargs)
+
+    def reject(*args, **kwargs):
+        raise AssertionError("must not use ordered reductions or unary input decomposition")
+
+    monkeypatch.setattr(F, "conv2d", record)
+    monkeypatch.setattr(ref, "_ordered_fp32", reject)
+    monkeypatch.setattr(ref, "_unary", reject)
+    x, w = torch.ones(2, 2, side, side) * 3, torch.ones(3, 2, k, k)
+    with torch.backends.cudnn.flags(enabled=True):
+        y = ordered_dense_conv2d(x, w, (s, s), (k // 2,) * 2, 3, policy="pad_row")
+    assert calls == [((side + padded, side), (k + padded, k), True)]
+    assert torch.equal(y, conv(x, w, stride=s, padding=k // 2))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("side,dtype", [(16, torch.float16), (8, torch.bfloat16)])
+def test_cuda_padded_dense_gate_dispatch_and_amp(side, dtype):
+    from snngrow.experimental import dense_gate_conv2d
+
+    if not torch.backends.cudnn.is_available():
+        pytest.skip("cuDNN unavailable")
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unavailable")
+    x = torch.ones(2, 8, side, side, device="cuda", requires_grad=True)
+    w = torch.full((8, 8, 3, 3), .234567, device="cuda", requires_grad=True)
+    with torch.backends.cudnn.flags(enabled=True, deterministic=True, allow_tf32=False):
+        with torch.autograd.profiler.profile(use_cuda=False) as trace:
+            with torch.autocast("cuda", dtype=dtype):
+                out = dense_gate_conv2d(x, w, padding=1, pad_kernel_row=True)
+                assert torch.is_autocast_enabled() and out.dtype == torch.float32
+        assert any(e.name == "aten::cudnn_convolution" for e in trace.function_events)
+        expected = F.conv2d(x, w.to(dtype).float(), padding=1)
+        torch.testing.assert_close(out, expected, rtol=2e-6, atol=2e-6)
+        dx, dw = torch.autograd.grad(out.sum() * 65536, (x, w))
+        assert torch.isfinite(dx).all() and torch.isfinite(dw).all()
+        assert dw[0, 0, 1, 1].item() == 65536 * 2 * side**2

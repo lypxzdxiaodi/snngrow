@@ -113,3 +113,25 @@ def test_four_input_half_warp_8x8(batch, ci, co):
     dy.fill_(float("nan"))
     empty = op(torch.zeros_like(raw), dy, *args)
     assert not torch.count_nonzero(empty).item()
+
+
+@pytest.mark.parametrize("w", [16, 32])
+@pytest.mark.parametrize("n", [17, 65])
+def test_neighbor_taps_preserve_individual_add_order(w, n):
+    shape = (n, 32, w, w)
+    rng = torch.Generator(device="cuda").manual_seed(w + 919)
+    x = torch.rand(shape, generator=rng, device="cuda") < .8
+    x[:, 0].zero_()
+    x[::3, :, 1, ::2] = False
+    payload = PackedSpikes.from_bool(x).payload
+    dy = torch.randn((n, 36, w, w), device="cuda", generator=rng)
+    dy[::2].mul_(2048)
+    op = cuda_extension().packed_conv2d_dw_cuda
+    args = (dy, shape, (3, 3), (1, 1), (1, 1), (1, 1), 1)
+    # An unaligned pointer can change the reduction tree on 16x16.
+    # Odd output count selects the earlier aligned tiled reduction.
+    actual = op(payload, *args)
+    reference = op(payload, torch.cat((dy, dy[:, :1]), 1), *args[1:])[:dy.size(1)]
+    assert torch.equal(actual.view(torch.int32), reference.view(torch.int32))
+    dy.fill_(float("nan"))
+    assert not op(payload, *args)[:, 0].count_nonzero().item()

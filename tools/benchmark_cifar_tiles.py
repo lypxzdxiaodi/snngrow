@@ -160,6 +160,8 @@ def main():
                              "Require identical FP32 bits when a prior extension is supplied")
     parser.add_argument("--wide-only", action="store_true",
                         help="only test the two 32x32 multi-stream spatial convolutions")
+    parser.add_argument("--dual-only", action="store_true",
+                        help="isolate the 32x32, 64-to-64 two-stream 3x3 case")
     parser.add_argument("--include-single", action="store_true",
                         help="also benchmark the 64-to-64 single-stream control with --wide-only")
     parser.add_argument("--rate", type=float, default=.2)
@@ -177,6 +179,10 @@ def main():
     parser.add_argument("--baseline", type=Path,
                         help="trusted earlier snngrow_backend binary for paired native measurements")
     args = parser.parse_args()
+    if args.dual_only:
+        if args.include_single or args.many_streams:
+            parser.error("--dual-only cannot include other stream counts")
+        args.wide_only = True
     if args.baseline_ordered and not (args.baseline and args.ordered):
         parser.error("baseline-ordered requires both --baseline and --ordered")
     if args.training_tiles and (args.operation != "dw" or args.wide_only or args.many_streams):
@@ -205,6 +211,8 @@ def main():
     specs = CASES + PROJECTIONS if args.operation == "dw" else CASES
     if args.wide_only:
         specs = [s for s in specs if s[0] == 32 and s[3] > 1 and s[4] == 3]
+    if args.dual_only:
+        specs = [s for s in specs if s[3] == 2]
     if args.many_streams:
         ci = 2048 // args.many_side
         specs = [(args.many_side, ci, ci * stride, n, 3, stride)
@@ -217,7 +225,7 @@ def main():
         specs.append((32, 64, 64, 1, 3, 1))
     runs = [case(args, b, spec, baseline) for b in args.batches for spec in specs]
     report = dict(batch="T*N", rate=args.rate, coincident=args.coincident, seed=args.seed, dtype="FP32", tf32=False,
-                  include_single=args.include_single,
+                  include_single=args.include_single, dual_only=args.dual_only,
                   shared_channels=args.shared_channels, shared_rows=args.shared_rows,
                   training_tiles=args.training_tiles, operation=args.operation,
                   ordered=args.ordered, timing="interleaved with prepared operands",
