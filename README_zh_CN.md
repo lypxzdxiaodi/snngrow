@@ -19,7 +19,7 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**本轮进展**　[对比 cuDNN](#results-929) · [启用 IF-BN 融合](#ifbn-929) · [冷启动训练](#cold-929) · [按通道重算](#channel-929)
+**本轮进展**　[权重梯度与 cuDNN](#results-930) · [混合精度训练](#precision-930) · [对比 cuDNN](#results-929) · [启用 IF-BN 融合](#ifbn-929) · [冷启动训练](#cold-929) · [按通道重算](#channel-929)
 
 **训练实测**　[训练图与整卡能耗](#epoch) · [卷积与反向传播](#partial) · [脉冲传输](#transport) · [混合精度梯度](#readout) · [自定义训练图](#custom)
 
@@ -912,6 +912,59 @@ python -m tools.benchmark_cifar_tiles --dual-only --ordered --batches 64 128 \
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
+```
+
+</details>
+
+<a id="results-930"></a>
+
+## P9.30 · 位打包训练超过 cuDNN 了吗？
+
+在 RTX 4060 Laptop 上，位打包 FP32 整网训练快于稠密 FP32 对照，显存分配也更低。PyTorch AMP 的训练吞吐更高。单独看卷积权重梯度，**高发放率下的六种形状均由 cuDNN 领先**。这轮在兼作桌面显示的 GPU 上做短测，与[此前 RTX 4090 实验](#results-929)的条件不同。
+
+![不同发放率下的权重梯度相对耗时](docs/research/sew-gate-reuse-zh.svg)
+
+3×3 权重反传按输入通道和计数位面遍历窗口，一次脉冲位判断最多供三个相邻位置复用。每次加载梯度后，进位需要的两倍梯度只算一次。每个卷积位置仍先处理低位，再处理进位，每个位面按从左到右的顺序累加四个像素。输入流保持每个脉冲 1 bit，状态、权重和梯度使用 FP32。
+
+[18 组权重梯度](docs/research/sew-gate-reuse.csv)均与 P9.29 逐位一致，相对 cuDNN 的最大 L2 相对误差低于 1.14×10⁻⁶。1% 发放率下，位打包在六种形状中赢了四种。17% 和 80% 发放率下，六种形状均由 cuDNN 领先。80% 时相对上版的耗时降幅中位数为 6.8%，仍需 cuDNN 的 1.36–2.03 倍时间。
+
+<a id="precision-930"></a>
+
+### 吞吐、显存与梯度差异
+
+![训练吞吐、图捕获分配峰值与整卡能耗](docs/research/sew-precision-sgd-zh.svg)
+
+[训练窗口数据](docs/research/sew-precision-sgd.csv) · [推理校验数据](docs/research/sew-projection-graph.csv)
+
+- 启用 IF-BN 反向融合后，训练吞吐为 **389 张/秒**，PyTorch FP32 为 **280**，AMP FP16 为 **647**。图捕获时分配峰值增量依次为 **742、1,471、802 MiB**。该指标扣除了先前已驻留的图，与分配器保留显存不同。两条位打包路径的能耗区间有重叠。
+- 各路径的图回放首步均精确复现了自身即时执行的输出、损失、梯度、模型参数和 BN 缓冲区。以按序 FP32 为参照，IF-BN 保持输出一致，梯度相对 L2 误差低于 1.63×10⁻⁷。PyTorch FP32 的首批预测全部相同，梯度相对误差仍可达 **0.209**。FP16 和 BF16 每 32 张有 1–4 个预测变化，梯度相对误差最高约 **0.769**。仅比较分类结果会漏掉训练差异。
+- 只把 `layer2.0.first` 改成三路 Conv-BN-IF 单内核，九组检查点与批次组合的 37,748,736 个投影脉冲位和全部 logits 均逐位一致。即时执行的额外分配峰值仍为 92 MiB。各检查点的整网图回放中位时延变化均不到 1%，方向不一致，暂时保留为推理实验。
+
+<details>
+<summary>P9.30 计量条件与 Linux 复测命令</summary>
+
+RTX 4090 和 3090 均在忙，本轮实测使用 Windows RTX 4060 Laptop、PyTorch 2.6.0+cu124 和 cuDNN 9.1.0。第一张图直接运行 CUDA 11.8 编译的 SM89 内核，每张图执行五次，随机交错 13 轮。稠密对照使用预先求和的输入。实测内核与最终打包版本的机器指令段逐字节一致。32×32 内核中，步长 1 和 2 的静态 LOP3 指令数分别从 75 降至 24、95 降至 32，每线程寄存器从 56 增至 64 和 63。这些是编译产物的静态计数，本轮没有取得新的 Nsight Compute 运行时计数器。
+
+[Windows 扩展复核](docs/research/sew-gate-windows.csv)使用 CUDA Toolkit 12.8，每张图八次调用，测试 3%、17%、80% 三档发放率，每组九轮。18 组梯度与旧版逐位一致，15 组中位时延下降，另三组回退，最大回退 3.4%。测试期间频率有变化，两个构建的绝对时间应分开看。
+
+第二张图使用 CUDA Toolkit 12.8 编译的扩展和推理 DLL，预先准备 CIFAR-10 批次，用 Windows NVML 读取本机整卡数据。种子 2026–2028 分别使用第 100、99、94 轮检查点。每组交错运行两个窗口，重置动量，学习率为 0.001，同一种子各路径使用相同编码批次。按序 FP32 参与两组实验，共 12 个窗口，其余路径各六个。逐一核实了稠密模型 20 个卷积输出的实际数据类型。TF32 仅表示允许使用，未确认实际指令。FP16 使用固定损失缩放 32。时间维求均值和交叉熵均用 FP32。
+
+吞吐包含设备内复制、参数更新、指标计算和监测开销。NVML 读数还包含桌面活动和每个窗口额外的 0.5 秒。训练采样最高 59°C。短窗口重启测试无法判断持续负载能效或收敛。推理对每个种子使用三个验证批次，交替回放 12 轮，计时不含输入复制。
+
+在 Linux 上独立复测时，只暴露一张空闲 GPU，匹配其物理 NVML 编号，安装 nvcc，将 ABI 兼容的 P9.29（`936b541`）构建放在 `../prior/` 下。使用可信的 CIFAR-10 SEW-ResNet18 ADD IF 四时间步检查点，每个种子指定全新的输出路径。下列命令使用 Linux 空闲卡检查并直接加载 CIFAR-10。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_sew_dw --baseline ../prior/snngrow_backend*.so \
+  --device-index 0 --rounds 9 --output dw.json
+python -m tools.benchmark_sew_precision --resume best.pt --data ./data \
+  --device-index 0 --windows 2 --steps 8 --start-temp 53 \
+  --modes ifbn torch_fp32 --output fp32.json
+python -m tools.benchmark_sew_precision --resume best.pt --data ./data \
+  --device-index 0 --windows 2 --steps 8 --start-temp 53 \
+  --modes torch_tf32 torch_fp16 torch_bf16 --output mixed.json
+python -m tools.benchmark_sew_single --resume best.pt --data ./data \
+  --device-index 0 --batches 3 --rounds 12 --output single.json
 ```
 
 </details>
@@ -2080,6 +2133,7 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P9.30** · [复用脉冲位判断](#results-930)，对比三种子的整网精度、吞吐、显存与能耗。
 - **P9.29** · [通过位面复用加速权重梯度](#results-929)，接入 IF-BN 反向融合，按通道重算并实测训练。
 - **P9.28** · [优化反向传播并验证整网 SGD](#backward-928)，对比层间融合和阈值重算。
 - **P9.27** · [按窗口占用调度三路卷积](#transport)，验证单内核推理和整网训练。
@@ -2134,7 +2188,9 @@ with torch.no_grad():
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
 
-在 RTX 4090 上，源码与独立安装的 CUDA wheel 各通过 **2,807 项测试**（Python 3.9、PyTorch 2.5.1+cu118、CUDA Toolkit 11.8、cuDNN 9.1、Triton 3.1）。各跳过 20 项需要多卡、SM86 或可选依赖 SpikingJelly、CuPy 的测试。Linux CPU wheel 通过 914 项、跳过 1,764 项。Windows CPU 通过 911 项、跳过 1,767 项。P9.29 仅使用 RTX 4090 实测，早期图表保留原有软硬件设置。完整测试命令为 `python -m pytest -q tests`。
+**P9.30** 在 RTX 4060 Laptop 上运行 Windows CUDA 全套测试，通过 2,823 项、跳过 27 项。环境为 Python 3.13、PyTorch 2.6.0+cu124、CUDA Toolkit 12.8 和 triton-windows 3.2.0.post21。Windows CPU 通过 932 项、跳过 1,769 项。独立安装的 Linux CPU wheel 通过 935 项、跳过 1,766 项。Linux CUDA wheel 已构建，扩展与源码目录构建的二进制逐字节相同。因服务器繁忙，尚未在 4090 或 3090 上运行本版 wheel。
+
+**P9.29** 在 RTX 4090 上，源码与独立安装的 CUDA wheel 各通过 **2,807 项测试**（Python 3.9、PyTorch 2.5.1+cu118、CUDA Toolkit 11.8、cuDNN 9.1、Triton 3.1）。各跳过 20 项需要多卡、SM86 或可选依赖 SpikingJelly、CuPy 的测试。Linux CPU wheel 通过 914 项、跳过 1,764 项。Windows CPU 通过 911 项、跳过 1,767 项。P9.29 仅使用 RTX 4090 实测，早期图表保留原有软硬件设置。完整测试命令为 `python -m pytest -q tests`。
 
 <a id="cite"></a>
 

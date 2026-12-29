@@ -19,7 +19,7 @@ The trainer supports custom packed networks, Spiking ResNet and SEW-ResNet. Acro
 
 FP32 inference shares checkpoints across backends. Memory counts peak PyTorch allocator growth above prepared inputs and weights. [RTX 4090 inference energy](#power) · [Measurement details](#results) · [Development log](#updates) · [Credits and citation](#cite)
 
-**Latest work**　[cuDNN comparison](#results-929) · [IF + BN fusion](#ifbn-929) · [Cold start](#cold-929) · [Channel replay](#channel-929)
+**Latest work**　[Weight gradients](#results-930) · [Mixed precision](#precision-930) · [cuDNN comparison](#results-929) · [IF + BN fusion](#ifbn-929) · [Cold start](#cold-929) · [Channel replay](#channel-929)
 
 **Training results**　[Training graphs and energy](#epoch) · [Convolution and gradients](#partial) · [Spike transport](#transport) · [Mixed-precision gradients](#readout) · [Custom CUDA Graphs](#custom)
 
@@ -912,6 +912,59 @@ python -m tools.benchmark_cifar_tiles --dual-only --ordered --batches 64 128 \
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
+```
+
+</details>
+
+<a id="results-930"></a>
+
+## P9.30 · Does packed training beat cuDNN?
+
+On an RTX 4060 Laptop, packed FP32 trained faster than the dense FP32 control and used less memory. PyTorch AMP trained faster than either FP32 path. For a single convolution's weight gradient, **cuDNN won all six high-firing cases**. These are short measurements on a shared display GPU. The [earlier RTX 4090 results](#results-929) use a different protocol.
+
+![Relative weight gradient latency by firing rate](docs/research/sew-gate-reuse.svg)
+
+The 3×3 backward kernel reads each window bit once per input channel and count plane to gate up to three adjacent contributions. It doubles each loaded gradient once for the carry plane. Each tap still consumes four pixels from left to right, low plane before carry. The input streams stay at one bit per spike. State, weights and gradients stay FP32.
+
+Across [18 cases](docs/research/sew-gate-reuse.csv), every weight gradient matched P9.29 bit for bit. The largest relative L2 difference from cuDNN was 1.14e−6 or less. At 1% firing, packed won four of six comparisons. At 17% and 80%, cuDNN won all six. At 80% the median latency reduction against P9.29 was 6.8%, with packed still taking 1.36–2.03× the cuDNN time.
+
+<a id="precision-930"></a>
+
+### Throughput, memory and gradient differences
+
+![Training throughput, capture allocations and board energy](docs/research/sew-precision-sgd.svg)
+
+[Training windows](docs/research/sew-precision-sgd.csv) · [Inference checks](docs/research/sew-projection-graph.csv)
+
+- With IF-BN backward enabled, training reached **389 images/s** versus **280** for PyTorch FP32 and **647** for AMP FP16. Incremental peak allocation at graph capture was **742 MiB** versus **1,471** and **802 MiB** respectively. These figures exclude earlier graphs and differ from reserved memory. The two packed modes had overlapping energy ranges.
+- Every captured first update reproduced its own eager logits, loss, gradients, parameters and BN buffers. Compared with ordered FP32, IF-BN preserved logits with relative gradient L2 below 1.63e−7. PyTorch FP32 agreed on all first-batch predictions, yet its relative gradient error reached **0.209**. FP16 and BF16 changed 1–4 predictions per 32 examples and reached **0.769**. Equal classifications alone cannot establish training equivalence.
+- Replacing only `layer2.0.first` with single-kernel three-stream Conv-BN-IF preserved all 37,748,736 projection bits and all logits across nine checkpoint/batch pairs. Eager allocation above the prepared model stayed at 92 MiB. Median graph latency moved less than 1% per checkpoint in either direction. This remains an inference experiment.
+
+<details>
+<summary>Measurement conditions and Linux commands for P9.30</summary>
+
+The RTX 4090 and 3090 were busy. We used a Windows RTX 4060 Laptop GPU, PyTorch 2.6.0+cu124 and cuDNN 9.1.0. We ran the CUDA 11.8 SM89 kernel binaries directly for the first chart, with five calls per graph and 13 shuffled rounds. The dense control started from pre-summed inputs. The packaged kernel instruction sections matched the measured ones. In the 32×32 kernels, static LOP3 counts fell from 75 to 24 at stride 1 and from 95 to 32 at stride 2. Registers rose from 56 to 64 and 63 respectively. These are binary counts. No new Nsight Compute runtime counters were available.
+
+[Windows extension cross-check](docs/research/sew-gate-windows.csv) used CUDA Toolkit 12.8, eight calls per graph and nine rounds at 3%, 17% and 80%. All 18 gradients matched the previous extension bitwise. Fifteen medians improved, three regressed by up to 3.4%. GPU clocks varied between rounds. Avoid combining absolute times across builds.
+
+For the second chart, we compiled the extension and inference DLL with CUDA Toolkit 12.8, staged the CIFAR-10 batches and used Windows NVML for local checks. The seeds 2026–2028 used checkpoints from epochs 100, 99 and 94. Each ran two alternating windows per group with fresh momentum, LR 0.001 and identical encoded batches within each seed. Ordered FP32 ran in both groups (12 windows versus six per other path). We verified 20 dense convolution output dtypes per model. TF32 was permitted, actual use was unverified. FP16 used a fixed loss scale of 32. All paths used FP32 temporal readout reduction and cross entropy.
+
+Throughput includes device copies, updates, metrics and polling. NVML readings also include desktop activity and an extra 0.5 s per window. The highest sampled training temperature was 59°C. Short restarts cannot measure sustained efficiency or convergence. Inference used three validation batches per seed and 12 alternating replay rounds without input copies.
+
+For a separate Linux run, expose one idle GPU, match its NVML index, install nvcc, and keep an ABI-compatible P9.29 (`936b541`) build in `../prior/`. Use a trusted T=4 CIFAR-10 SEW-ResNet18 ADD IF checkpoint and fresh output paths per seed. These commands use the Linux idle-board checks and load CIFAR-10 directly.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_sew_dw --baseline ../prior/snngrow_backend*.so \
+  --device-index 0 --rounds 9 --output dw.json
+python -m tools.benchmark_sew_precision --resume best.pt --data ./data \
+  --device-index 0 --windows 2 --steps 8 --start-temp 53 \
+  --modes ifbn torch_fp32 --output fp32.json
+python -m tools.benchmark_sew_precision --resume best.pt --data ./data \
+  --device-index 0 --windows 2 --steps 8 --start-temp 53 \
+  --modes torch_tf32 torch_fp16 torch_bf16 --output mixed.json
+python -m tools.benchmark_sew_single --resume best.pt --data ./data \
+  --device-index 0 --batches 3 --rounds 12 --output single.json
 ```
 
 </details>
@@ -2080,6 +2133,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 
 ## Development log and numerical limits
 
+- **P9.30** · [Reuse spike gates](#results-930) and compare precision, throughput, memory and board energy on three seeds.
 - **P9.29** · [Reuse packed windows for weight gradients](#results-929), integrate IF + BN backward, measure training and replay selected filters.
 - **P9.28** · [Optimize backward and benchmark full SGD updates](#backward-928), layer fusion and threshold replay.
 - **P9.27** · [Schedule three packed streams by occupancy](#transport) and measure single-kernel inference and full training steps.
@@ -2134,7 +2188,9 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 - **P9.14** · New two- and three-stream tiles matched earlier kernels bitwise across 144 precision and shape cases. The integrated extension passed 12 additional reference comparisons and six small-batch checks.
 - **P9.13** · Completed the six CIFAR training runs and paired inference and backward comparisons above.
 
-On RTX 4090, the source and a separately installed CUDA wheel each passed **2,807 tests** (Python 3.9, PyTorch 2.5.1+cu118, CUDA Toolkit 11.8, cuDNN 9.1, Triton 3.1). Each skipped 20 checks that need multiple GPUs, SM86 or optional SpikingJelly or CuPy packages. The Linux CPU wheel passed 914 and skipped 1,764. Windows CPU checks passed 911 and skipped 1,767. GPU measurements for P9.29 used only RTX 4090. Older charts retain their original hardware and software settings. Run `python -m pytest -q tests` for the suite.
+**P9.30** On the RTX 4060 Laptop, the Windows CUDA suite passed 2,823 tests and skipped 27 with Python 3.13, PyTorch 2.6.0+cu124, CUDA Toolkit 12.8 and triton-windows 3.2.0.post21. The Windows CPU run passed 932 and skipped 1,769. The installed Linux CPU wheel passed 935 and skipped 1,766. The Linux CUDA wheel built successfully and matched the in-place extension byte for byte. The busy servers precluded running that wheel on a 4090 or 3090.
+
+**P9.29** On RTX 4090, the source and a separately installed CUDA wheel each passed **2,807 tests** (Python 3.9, PyTorch 2.5.1+cu118, CUDA Toolkit 11.8, cuDNN 9.1, Triton 3.1). Each skipped 20 checks that need multiple GPUs, SM86 or optional SpikingJelly or CuPy packages. The Linux CPU wheel passed 914 and skipped 1,764. Windows CPU checks passed 911 and skipped 1,767. GPU measurements for P9.29 used only RTX 4090. Older charts retain their original hardware and software settings. Run `python -m pytest -q tests` for the suite.
 
 <a id="cite"></a>
 

@@ -98,7 +98,8 @@ def main(argv=None):
         rows = []
         with torch.backends.cudnn.flags(enabled=True, deterministic=True, benchmark=False,
                                         allow_tf32=False):
-            for w, n, s in [(8, 3, 2), (16, 3, 2), (8, 2, 1), (16, 2, 1), (32, 3, 2)]:
+            for w, n, s in [(8, 3, 2), (16, 3, 2), (8, 2, 1), (16, 2, 1),
+                            (32, 2, 1), (32, 3, 2)]:
                 for r in (.03, .17, .8):
                     row = _bench(old, board, w, n, s, r, args.rounds)
                     print(w, n, s, r, row["median_us"], flush=True)

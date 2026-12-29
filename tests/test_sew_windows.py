@@ -62,3 +62,27 @@ def test_window_dw_matches_independent_spatial_fold(w, s, terms):
                                             (128, len(ic), w, w), *params)
             assert torch.equal(y[oc][:, ic].view(torch.int32), want.view(torch.int32))
     stream.synchronize()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("stride", [1, 2])
+def test_shared_gate_keeps_pixel_order_and_multiplicity(stride):
+    """A common gate must never become a shared (reassociated) FP32 sum."""
+    ext = pytest.importorskip("snngrow_backend")
+    # Four pixels in one load hit the same lane of the 128-way fold.
+    # Pairwise summation would lose the last unit. Repeating the first
+    # stream three times must also keep low and carry as separate passes.
+    shape = (128, 256, 8, 8)
+    side = 8 // stride
+    grad = torch.zeros((128, 256 * stride, side, side), device="cuda")
+    grad[0, :, 0, :4] = grad.new_tensor([2**25, 1, -(2**25), 1])
+    full = torch.full((128 * 256 * 8,), 255, dtype=torch.uint8, device="cuda")
+    silent = torch.zeros_like(full)
+    for k, expected in ((1, 1), (2, 2), (3, 2)):
+        # With three streams, the leading term of the carry consumes
+        # the low-plane residual before the final +2.
+        data = [full.clone() for _ in range(k)] + [silent] * (3 - k)
+        dw = ext.packed_terms_dw_cuda(data, grad, shape, (3, 3), (stride,) * 2,
+                                      (1, 1), (1, 1), 1)
+        assert torch.all(dw[:, :, 1, 1] == expected)
+        assert torch.count_nonzero(dw[:, :, 0, :]) == 0

@@ -418,6 +418,15 @@ __global__ void window_dw(const uint2* __restrict__ windows, const Pixels* __res
         #pragma unroll
         for (int o = 0; o < O; ++o)
             g[o] = grad[((q / vectors) * p.co + oc + o) * vectors + (q % vectors)];
+        // Reuse the rounded carry contribution for every gate in the tile.
+        // Doubling inside the gate duplicates adds across neighboring taps.
+        Pixels twice[O];
+        #pragma unroll
+        for (int o = 0; o < O; ++o) {
+            #pragma unroll
+            for (int j = 0; j < 4; ++j)
+                twice[o][j] = __fadd_rn(g[o][j], g[o][j]);
+        }
         #pragma unroll
         for (int i = 0; i < I; ++i) {
             const uint2 gates = windows[(ic + i) * (128 * vectors) + q];
@@ -425,16 +434,24 @@ __global__ void window_dw(const uint2* __restrict__ windows, const Pixels* __res
             for (int l = 0; l < 2; ++l) {
                 const unsigned bits = l ? gates.y : gates.x;
                 if (l && !bits) continue;
+                // Each input bit gates up to three neighboring output pixels.
+                // Walk columns left to right so every tap still sees j=0..3
+                // in order, with the low plane entirely before the carry.
                 #pragma unroll
-                for (int j = 0; j < 4; ++j) {
+                for (int r = 0; r < 3; ++r) {
                     #pragma unroll
-                    for (int tap = 0; tap < 9; ++tap) {
-                        const int shift = (tap / 3) * width + tap % 3 + j * S;
-                        if (bits & (1u << shift)) {
+                    for (int b = 0; b < width; ++b) {
+                        if (bits & (1u << (r * width + b))) {
                             #pragma unroll
-                            for (int o = 0; o < O; ++o)
-                                sum[(o * I + i) * 9 + tap] +=
-                                    l ? g[o][j] + g[o][j] : g[o][j];
+                            for (int j = 0; j < 4; ++j) {
+                                const int s = b - j * S;
+                                if (unsigned(s) < 3) {
+                                    #pragma unroll
+                                    for (int o = 0; o < O; ++o)
+                                        sum[(o * I + i) * 9 + 3 * r + s] +=
+                                            l ? twice[o][j] : g[o][j];
+                                }
+                            }
                         }
                     }
                 }

@@ -75,7 +75,7 @@ def _verify(expected, actual):
         raise AssertionError("captured update differs from eager replay")
 
 
-def _capture_update(base, name, batches, cfg, args, board, verify, check_graph=None):
+def _capture_update(base, name, batches, cfg, args, board, verify, check_graph=None, update_fn=None):
     gc.collect()
     torch.cuda.synchronize()
     torch.cuda.empty_cache()
@@ -88,6 +88,8 @@ def _capture_update(base, name, batches, cfg, args, board, verify, check_graph=N
     x, labels = _input(batches[0], name)
 
     def update():
+        if update_fn is not None:
+            return update_fn(model, opt, x, labels)
         opt.zero_grad(set_to_none=True)
         y = run(model, name, x).mean(0)
         loss = torch.nn.functional.cross_entropy(y, labels)
