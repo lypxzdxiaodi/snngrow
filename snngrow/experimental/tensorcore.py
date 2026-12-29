@@ -13,10 +13,11 @@ _ACTIVE = ContextVar("snngrow_tensor_cores", default=None)
 
 
 class _Counters(dict):
-    def __init__(self, reuse_tiles, match_amp):
+    def __init__(self, reuse_tiles, match_amp, native_channels):
         super().__init__(forward=0, dinput=0, dweight=0, cublas=0)
         self.reuse_tiles = reuse_tiles
         self.match_amp = match_amp
+        self.native_channels = native_channels
 
 
 def _match_amp():
@@ -27,7 +28,7 @@ def _match_amp():
 
 
 @contextmanager
-def packed_tensor_cores(*, reuse_tiles=False, match_amp=False):
+def packed_tensor_cores(*, reuse_tiles=False, match_amp=False, native_channels=False):
     """Opt in for eligible CUDA AMP convolutions. Yields dispatch counters.
 
     Only the forward needs to be inside the context. Backward reuses the
@@ -43,13 +44,24 @@ def packed_tensor_cores(*, reuse_tiles=False, match_amp=False):
     current, torch BN and standard hard-reset IF trajectory as in native
     AMP. Neither option promises equivalence to cuDNN reduction order.
 
+    native_channels=True requires match_amp. In eligible SEW-ADD blocks
+    the first IF writes padded 16-channel bit groups. The second convolution
+    consumes that same storage in forward and dWeight. Unit-stride 3x3
+    ADD convolutions also reuse their two count planes for dWeight.
+    The internal layout never replaces the public PackedSpikes payload.
+    Hooks on this boundary disable the private IF handoff.
+
     Use eager mode or CUDA Graph capture with memory_efficient=False.
     Unsupported shapes, FP32, CPU and torch.compile retain existing kernels.
     Counts record dispatch during execution/capture, not graph replays.
     """
     if type(reuse_tiles) is not bool or type(match_amp) is not bool:
         raise TypeError("reuse_tiles and match_amp must be bool")
-    counts = _Counters(reuse_tiles, match_amp)
+    if type(native_channels) is not bool:
+        raise TypeError("native_channels must be bool")
+    if native_channels and not match_amp:
+        raise ValueError("native_channels requires match_amp=True")
+    counts = _Counters(reuse_tiles, match_amp, native_channels)
     token = _ACTIVE.set(counts)
     try:
         yield counts
@@ -85,6 +97,51 @@ def _policy(weight, geometry, streams):
     return stats
 
 
+# A private, one-consumer edge. Never pass padded channel words into
+# PackedSpikes._owned, whose public payload is always flat LSB-first.
+_CHANNEL_LINK = ContextVar("snngrow_channel_link", default=None)
+
+
+class _ChannelSpikes:
+    __slots__ = ("tiles", "shape", "carrier")
+
+    def __init__(self, tiles, shape, carrier):
+        self.tiles = tiles
+        self.shape = tuple(shape)
+        self.carrier = carrier
+
+    @property
+    def device(self):
+        return self.tiles.device
+
+    def detach(self):
+        return _ChannelSpikes(self.tiles.detach(), self.shape, None)
+
+    def unpack(self):
+        # Diagnostics only, outside the forward and backward paths.
+        words = self.tiles[:, :, None, 1:-1, 1:-1]
+        shift = torch.arange(16, device=words.device).view(1, 1, 16, 1, 1)
+        return ((words >> shift) & 1).bool().reshape(self.shape)
+
+
+def _channel_output(unit, current):
+    link = _CHANNEL_LINK.get()
+    if link is None or link[0] is not unit:
+        return False
+    conv = link[1]
+    t, n, c, h, w = current.shape
+    if (conv.kernel_size != (3, 3) or conv.stride != (1, 1) or conv.padding != (1, 1)
+            or conv.dilation != (1, 1) or conv.groups != 1 or conv.in_channels != c
+            or current.numel() > 2147483647 - 256 or conv.weight.device != current.device):
+        return False
+    geometry = ((t * n, c, h, w), (conv.stride, conv.padding, conv.dilation, 1), (h, w))
+    if _policy(conv.weight, geometry, 1) is None:
+        return False
+    if not hasattr(cuda_extension(), "packed_tc_channel_conv_cuda"):
+        raise RuntimeError("rebuild the CUDA extension for channel-packed IF")
+    return True
+
+
 class _TensorConv(torch.autograd.Function):
     @staticmethod
     def forward(ctx, weight, bias, data, logical, geometry, stats, pair, *edges):
@@ -94,7 +151,21 @@ class _TensorConv(torch.autograd.Function):
         ctx.point = w.size(2) == 1
         if not ctx.point:
             w = w.contiguous(memory_format=torch.channels_last)
-        if pair is not None and (not ctx.point or pair):
+        ctx.channel = data[0].dtype == torch.int16
+        ctx.counted = (stats.native_channels and not ctx.point and len(data) > 1
+                       and params[0] == (1, 1))
+        if ctx.channel:
+            y = ext.packed_tc_channel_conv_cuda(data[0], w, False)
+            stats["forward"] += 1
+            stats["channel_forwards"] = stats.get("channel_forwards", 0) + 1
+        elif ctx.counted:
+            tiles = ext.packed_tc_tiles_cuda(data, shape)
+            if pair is not None:
+                pair.append(tiles)
+            y = ext.packed_tc_from_tiles_cuda(tiles, w, 1)
+            data = (tiles,)
+            stats["forward"] += 1
+        elif pair is not None and (not ctx.point or pair):
             if ctx.point:
                 tiles = pair.pop()
                 stats["layout_reuses"] = stats.get("layout_reuses", 0) + 1
@@ -148,7 +219,13 @@ class _TensorConv(torch.autograd.Function):
                     dx = torch.nn.grad.conv2d_input(shape, w, g, *params).float()
                 ctx.stats["dinput"] += 1
             if ctx.needs_input_grad[0]:
-                dw = ext.packed_tc_cuda(data, g, shape, stride, True)
+                if ctx.channel or ctx.counted:
+                    dw = ext.packed_tc_channel_conv_cuda(data[0], g, True)
+                    stats = ctx.stats
+                    key = "channel_dweights" if ctx.channel else "counted_dweights"
+                    stats[key] = stats.get(key, 0) + 1
+                else:
+                    dw = ext.packed_tc_cuda(data, g, shape, stride, True)
                 ctx.stats["dweight"] += 1
         db = grad.sum((0, 2, 3)) if ctx.needs_input_grad[1] else None
         if dx is not None:

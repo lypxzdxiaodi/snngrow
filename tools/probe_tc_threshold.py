@@ -107,6 +107,19 @@ def _compare(reference, candidate, labels):
                 layers=layers)
 
 
+def _forward_counts(name, calls):
+    if calls.get("forward") != 13:
+        raise RuntimeError("expected thirteen packed 3x3 MMA forwards")
+    if name in ("reuse", "match_amp", "channel") and calls.get("layout_reuses") != 3:
+        raise RuntimeError("expected three shared projection layouts")
+    if calls.get("channel_forwards", 0) != (6 if name == "channel" else 0):
+        raise RuntimeError(f"incorrect native channel dispatch in {name}")
+    counts = dict(mma_forwards=calls["forward"])
+    if name == "channel":
+        counts["channel_forwards"] = calls["channel_forwards"]
+    return counts
+
+
 @torch.enable_grad()
 def benchmark(cfg, state, args, board):
     if (cfg.dataset != "cifar10" or cfg.model != "sew_resnet18" or cfg.cnf != "ADD"
@@ -123,6 +136,9 @@ def benchmark(cfg, state, args, board):
     base.fuse_if_bn_backward_(False)
     base.train().cuda()
     rows = []
+    names = ("default", "reuse", "match_amp")
+    if getattr(args, "compare_channels", False):
+        names += ("channel",)
     with _flags(False):
         for spikes, dense, labels in prepared:
             board.sample()
@@ -130,15 +146,15 @@ def benchmark(cfg, state, args, board):
                 reference = _dense(copy.deepcopy(base), dense)
             board.sample()
             row = {}
-            for name in ("default", "reuse", "match_amp"):
+            for name in names:
                 context = packed_tensor_cores(reuse_tiles=name != "default",
-                                              match_amp=name == "match_amp")
+                                              match_amp=name in ("match_amp", "channel"),
+                                              native_channels=name == "channel")
                 with context as calls, torch.autocast("cuda", dtype=dtype, cache_enabled=False):
                     candidate = _packed(copy.deepcopy(base), spikes)
-                if not calls["forward"]:
-                    raise RuntimeError("packed MMA was bypassed")
+                counts = _forward_counts(name, calls)
                 row[name] = _compare(reference, candidate, labels)
-                row[name]["mma_forwards"] = calls["forward"]
+                row[name].update(counts)
                 board.sample()
             rows.append(row)
     return dict(dtype=args.dtype, batch=cfg.batch_size, time_steps=cfg.steps,
@@ -156,6 +172,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dtype", choices=tuple(_DTYPES), required=True)
     parser.add_argument("--batches", type=int, default=1)
+    parser.add_argument("--compare-channels", action="store_true",
+                        help="also probe AMP BN/IF with channel-packed hidden spikes")
     parser.add_argument("--device-index", type=int, default=0)
     args = parser.parse_args(argv)
     if args.output.exists() or args.output.suffix != ".json" or args.device_index < 0:

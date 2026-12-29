@@ -6,6 +6,7 @@ from torch import nn
 
 from .block import PackedConvBNNeuron
 from .amp import FP32Readout
+from .tensorcore import _ACTIVE, _CHANNEL_LINK
 from .conv import PackedConv2d
 from .edges import packed_residual
 from .neurons import PackedIFCell, PackedPLIFCell
@@ -99,6 +100,26 @@ def _plain_projection(*modules):
                    for m in modules)
 
 
+def _first_branch(first, second, x):
+    stats = _ACTIVE.get()
+    if (stats is None or not stats.native_channels or not torch.is_autocast_enabled()
+            or type(first) is not _SumInput or type(second) is not _SumInput
+            or type(first.conv) is not PackedConv2d or type(second.conv) is not PackedConv2d
+            or first.bn_mode != "torch" or second.bn_mode != "torch"
+            or first.conv.backend == "reference" or second.conv.backend == "reference"
+            or first.cell.backend == "reference" or second.cell.backend == "reference"
+            or not _plain_projection(first, second, first.conv, second.conv)):
+        return first(x)
+    # Only this IF producer may emit a private channel edge. In particular
+    # hooks, nested models and calls to the same block after this one cannot
+    # change the public representation of any other IF output.
+    token = _CHANNEL_LINK.set((first, second.conv))
+    try:
+        return first(x)
+    finally:
+        _CHANNEL_LINK.reset(token)
+
+
 class PackedBasicBlock(nn.Module):
     """Two bias-free 3x3 convolutions with a Spiking or SEW shortcut.
 
@@ -168,7 +189,10 @@ class PackedBasicBlock(nn.Module):
                 x = _tile_terms(x)
         else:
             x = _sequence(x, self.in_channels)
-        hidden, _ = self.first(x)
+        if self.sew == "ADD" and not (hasattr(torch, "compiler") and torch.compiler.is_compiling()):
+            hidden, _ = _first_branch(self.first, self.second, x)
+        else:
+            hidden, _ = self.first(x)
         if self.sew is None:
             if self.downsample is None:
                 return self.second(hidden, x)[0]

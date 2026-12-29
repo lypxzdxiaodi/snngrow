@@ -27,13 +27,28 @@ from .resnet_reference import run
 
 _DTYPES = {"fp16": torch.float16, "bf16": torch.bfloat16}
 _BACKENDS = {"torch": "torch", "gate": "ordered", "tensorcore": "ordered",
-             "reuse": "ordered", "matched": "ordered"}
+             "reuse": "ordered", "matched": "ordered", "channel": "ordered"}
 
 
-def _audit_calls(audit, counts):
+def _modes(args):
+    if getattr(args, "compare_channels", False):
+        return ("torch", "matched", "channel")
+    if getattr(args, "compare_policies", False):
+        return ("torch", "gate", "tensorcore", "reuse", "matched")
+    return ("torch", "gate", "tensorcore")
+
+
+def _audit_calls(audit, counts, name="tensorcore"):
     # The RGB stem and three 4x4 convolutions retain the gate implementation.
     # Three 1x1 stride-two shortcut projections use cuBLAS for dInput.
     expected = dict(forward=13, dinput=13, dweight=13, cublas=3)
+    if name in ("reuse", "matched", "channel"):
+        expected["layout_reuses"] = 3
+    if name == "channel":
+        # Two second convolutions per stage at 32, 16 and 8 pixels.
+        expected.update(channel_forwards=6, channel_dweights=6, counted_dweights=3)
+    elif any(counts.get(k) for k in ("channel_forwards", "channel_dweights", "counted_dweights")):
+        raise RuntimeError(f"unexpected native channel dispatch in {name}")
     calls = {k: counts.get(k) for k in expected}
     if calls != expected:
         raise RuntimeError(f"incomplete packed dispatch: expected {expected}, got {calls}")
@@ -42,12 +57,14 @@ def _audit_calls(audit, counts):
 
 def _packed_update(dtype, scale, audit, name):
     use_mma = name != "gate"
-    share = name in ("reuse", "matched")
+    share = name in ("reuse", "matched", "channel")
+    matched = name in ("matched", "channel")
     from snngrow.experimental.tensorcore import packed_tensor_cores
 
     def update(model, opt, x, labels):
         opt.zero_grad(set_to_none=True)
-        context = (packed_tensor_cores(reuse_tiles=share, match_amp=name == "matched")
+        context = (packed_tensor_cores(reuse_tiles=share, match_amp=matched,
+                                       native_channels=name == "channel")
                    if use_mma else nullcontext())
         with context as calls:
             with torch.autocast("cuda", dtype=dtype, cache_enabled=False):
@@ -62,11 +79,7 @@ def _packed_update(dtype, scale, audit, name):
             if use_mma:
                 # Check dispatch on eager updates and graph capture, before
                 # the captured work can be used for timed replays.
-                _audit_calls(audit, calls)
-                if share:
-                    if calls.get("layout_reuses") != 3:
-                        raise RuntimeError("expected three shared projection layouts")
-                    audit["calls_per_update"]["layout_reuses"] = 3
+                _audit_calls(audit, calls, name)
         return y.detach(), loss.detach()
 
     return update
@@ -76,8 +89,9 @@ def _comparisons(probes):
     return {f"{mode}_vs_{ref}": _compare_step(probes[ref], probes[mode], exact=False)
             for mode, ref in (("gate", "torch"), ("tensorcore", "torch"),
                               ("tensorcore", "gate"), ("reuse", "tensorcore"),
-                              ("reuse", "torch"), ("matched", "reuse"), ("matched", "torch"))
-            if mode in probes}
+                              ("reuse", "torch"), ("matched", "reuse"), ("matched", "torch"),
+                              ("channel", "torch"), ("channel", "matched"))
+            if mode in probes and ref in probes}
 
 
 def _capture(base, name, batches, cfg, args, board):
@@ -108,8 +122,7 @@ def benchmark(cfg, state, args, board):
     base.load_state_dict(state["model"])
     base.fuse_if_bn_backward_(False)
     states, memory, probes, audit = {}, {}, {}, {}
-    names = (tuple(_BACKENDS) if getattr(args, "compare_policies", False)
-             else ("torch", "gate", "tensorcore"))
+    names = _modes(args)
     for name in names:
         states[name], memory[name], probes[name], audit[name] = _capture(
             base, name, batches, cfg, args, board)
@@ -160,8 +173,12 @@ def main(argv=None):
     p.add_argument("--chunk", type=int, default=0)
     p.add_argument("--duty", type=float, default=.08)
     p.add_argument("--lr", type=float, default=.001)
-    p.add_argument("--compare-policies", action="store_true",
-                   help="also capture shared projection and shared + AMP BN/IF graphs")
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--compare-policies", action="store_true",
+                       help="also capture shared projection and shared + AMP BN/IF graphs")
+    modes.add_argument("--compare-channels", action="store_true",
+                       help="compare only native PyTorch AMP and packed AMP with spatial "
+                            "or channel-packed hidden spikes")
     p.add_argument("--start-temp", type=int, default=50)
     args = p.parse_args(argv)
     if (not 1 <= args.windows <= 64 or not 1 <= args.steps <= 128

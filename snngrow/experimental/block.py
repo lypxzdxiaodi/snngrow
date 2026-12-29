@@ -8,7 +8,7 @@ from torch.utils.checkpoint import checkpoint
 
 from ._backend import cuda_extension, use_cuda
 from .conv import PackedConv2d
-from .tensorcore import _check_replay, _match_amp
+from .tensorcore import _ChannelSpikes, _channel_output, _check_replay, _match_amp
 from . import _if_bn, _tc_if
 from .linear import _as_packed
 from .neurons import PackedIFCell, PackedPLIFCell
@@ -91,6 +91,8 @@ class PackedConvBNNeuron(nn.Module):
         self.memory_efficient = memory_efficient
 
     def forward(self, spikes, state=None):
+        if isinstance(spikes, _ChannelSpikes):
+            return self._torch_bn(spikes, state)
         x, edge = _as_packed(spikes)
         if len(x.shape) != 5 or min(x.shape) <= 0:
             raise ValueError("expected nonempty [T,N,C,H,W]")
@@ -174,7 +176,8 @@ class PackedConvBNNeuron(nn.Module):
             flat = current.flatten(0, 1)
             if match_amp:
                 flat = flat.to(torch.get_autocast_dtype("cuda"))
-                return _tc_if.apply(bn(flat).reshape_as(current))
+                channel = _channel_output(self, current)
+                return _tc_if.apply(bn(flat).reshape_as(current), channel=channel)
             if replay.active:
                 # Feed private running buffers to the same training kernel.
                 # Only the original call may advance num_batches_tracked.

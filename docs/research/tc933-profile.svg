@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="631" viewBox="0 0 1160 631">
+<title>What changes when dWeight reads channels directly?</title><desc>RTX 3090    /    Nsight Compute    /    3×3, stride 1    /    128 frames, 64 channels, 32×32    /    80% firing</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="631.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="599.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">What changes when dWeight reads channels directly?</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">RTX 3090    /    Nsight Compute    /    3×3, stride 1    /    128 frames, 64 channels, 32×32    /    80% firing</text>
+<text x="46" y="151" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">Layout</text>
+<text x="296" y="151" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">Load sectors, M</text>
+<text x="575" y="151" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">Warp instructions, M</text>
+<text x="862" y="151" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">Tensor pipe active</text>
+<text x="46" y="191" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">One stream</text>
+<rect x="47.0" y="215.0" width="9.0" height="16.0" rx="2" fill="#72899d"/>
+<text x="67" y="230" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">P9.32</text>
+<rect x="296.0" y="214.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="296.0" y="214.0" width="141.5" height="17.0" rx="3" fill="#72899d"/>
+<text x="530" y="230" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">28.14</text>
+<rect x="575.0" y="214.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="575.0" y="214.0" width="96.2" height="17.0" rx="3" fill="#72899d"/>
+<text x="809" y="230" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">46.38</text>
+<rect x="862.0" y="214.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="862.0" y="214.0" width="114.3" height="17.0" rx="3" fill="#72899d"/>
+<text x="1096" y="230" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">27.5%</text>
+<rect x="47.0" y="257.0" width="9.0" height="16.0" rx="2" fill="#296ba5"/>
+<text x="67" y="272" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">P9.33 spatial</text>
+<rect x="296.0" y="256.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="296.0" y="256.0" width="141.1" height="17.0" rx="3" fill="#296ba5"/>
+<text x="530" y="272" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">28.05</text>
+<rect x="575.0" y="256.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="575.0" y="256.0" width="57.2" height="17.0" rx="3" fill="#296ba5"/>
+<text x="809" y="272" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">27.57</text>
+<rect x="862.0" y="256.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="862.0" y="256.0" width="124.8" height="17.0" rx="3" fill="#296ba5"/>
+<text x="1096" y="272" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">30.1%</text>
+<rect x="47.0" y="299.0" width="9.0" height="16.0" rx="2" fill="#087e74"/>
+<text x="67" y="314" font-size="18" fill="#12344b" font-weight="700" text-anchor="start">P9.33 channel</text>
+<rect x="296.0" y="298.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="296.0" y="298.0" width="73.7" height="17.0" rx="3" fill="#087e74"/>
+<text x="530" y="314" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">14.65</text>
+<rect x="575.0" y="298.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="575.0" y="298.0" width="71.1" height="17.0" rx="3" fill="#087e74"/>
+<text x="809" y="314" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">34.27</text>
+<rect x="862.0" y="298.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="862.0" y="298.0" width="157.8" height="17.0" rx="3" fill="#087e74"/>
+<text x="1096" y="314" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">38.0%</text>
+<rect x="44.0" y="336.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="46" y="367" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Two streams</text>
+<rect x="47.0" y="391.0" width="9.0" height="16.0" rx="2" fill="#72899d"/>
+<text x="67" y="406" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">P9.32</text>
+<rect x="296.0" y="390.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="296.0" y="390.0" width="157.2" height="17.0" rx="3" fill="#72899d"/>
+<text x="530" y="406" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">31.25</text>
+<rect x="575.0" y="390.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="575.0" y="390.0" width="110.6" height="17.0" rx="3" fill="#72899d"/>
+<text x="809" y="406" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">53.31</text>
+<rect x="862.0" y="390.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="862.0" y="390.0" width="96.8" height="17.0" rx="3" fill="#72899d"/>
+<text x="1096" y="406" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">23.3%</text>
+<rect x="47.0" y="433.0" width="9.0" height="16.0" rx="2" fill="#296ba5"/>
+<text x="67" y="448" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">P9.33 spatial</text>
+<rect x="296.0" y="432.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="296.0" y="432.0" width="156.7" height="17.0" rx="3" fill="#296ba5"/>
+<text x="530" y="448" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">31.16</text>
+<rect x="575.0" y="432.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="575.0" y="432.0" width="99.3" height="17.0" rx="3" fill="#296ba5"/>
+<text x="809" y="448" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">47.86</text>
+<rect x="862.0" y="432.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="862.0" y="432.0" width="110.4" height="17.0" rx="3" fill="#296ba5"/>
+<text x="1096" y="448" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">26.6%</text>
+<rect x="47.0" y="475.0" width="9.0" height="16.0" rx="2" fill="#087e74"/>
+<text x="67" y="490" font-size="18" fill="#12344b" font-weight="700" text-anchor="start">P9.33 channel</text>
+<rect x="296.0" y="474.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="296.0" y="474.0" width="90.3" height="17.0" rx="3" fill="#087e74"/>
+<text x="530" y="490" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">17.94</text>
+<rect x="575.0" y="474.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="575.0" y="474.0" width="152.7" height="17.0" rx="3" fill="#087e74"/>
+<text x="809" y="490" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">73.61</text>
+<rect x="862.0" y="474.0" width="166.0" height="17.0" rx="3" fill="#eaf0f4"/>
+<rect x="862.0" y="474.0" width="124.0" height="17.0" rx="3" fill="#087e74"/>
+<text x="1096" y="490" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">29.9%</text>
+<rect x="44.0" y="512.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="46" y="548" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Two streams use 43% fewer load sectors but execute 38% more warp instructions than P9.32.</text>
+<text x="46" y="581" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">Mean of FP16 and BF16 counters, one trace each. Shared GPU. Counters describe the main kernel only.</text>
+<text x="46" y="607" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">Global load sectors are L1/TEX requests. These figures measure neither elapsed time nor board energy.</text>
+</g></svg>

@@ -19,7 +19,9 @@ The trainer supports custom packed networks, Spiking ResNet and SEW-ResNet. Acro
 
 FP32 inference shares checkpoints across backends. Memory counts peak PyTorch allocator growth above prepared inputs and weights. [RTX 4090 inference energy](#power) · [Measurement details](#results) · [Development log](#updates) · [Credits and citation](#cite)
 
-**Latest work**　[dWeight and cuDNN](#results-932) · [AMP thresholds](#amp-932) · [Training and energy](#train-932)
+**Latest work**　[Channel layout and reduction](#results-933) · [Network checks and usage](#channel-933)
+
+**P9.32**　[dWeight and cuDNN](#results-932) · [AMP thresholds](#amp-932) · [Training and energy](#train-932)
 
 **P9.31**　[Packed Tensor Cores](#results-931) · [Forward and backward](#layers-931)
 
@@ -917,6 +919,71 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
 ```
+
+</details>
+
+<a id="results-933"></a>
+
+## P9.33 · Direct channel packing from IF
+
+**The main weight-gradient kernel requested about 48% fewer global load sectors for one stream and 43% fewer for two.** The new path reuses each output gradient across 16 input channels on the 32×32 test. Decoding two streams also cost about 38% more warp instructions, so this layout is opt-in. Both servers were busy during profiling. These counters and correctness checks leave the idle-GPU comparison against cuDNN channels-last and training energy open.
+
+![Global loads, warp instructions and tensor pipe activity across three layouts](docs/research/tc933-profile.svg)
+
+- **Reduction and decoding**　Two fragments share one 6 KiB buffer, down from 12 KiB. The order of the four-warp FP32 reduction is unchanged. Spatial decoding skips carry handling for a single stream and shares bit shifts across three horizontal taps for multiple streams.
+- **Between layers**　The first IF in a stock SEW-ADD block writes one 16-bit word per group of 16 channels at a pixel. The next 3×3 convolution uses the same buffer in forward and backward. Each logical spike takes one bit, plus storage for the zero border. Unit-stride ADD convolutions reuse low and carry planes for dWeight, preserving counts across up to three overlapping streams. The public `PackedSpikes` format stays unchanged.
+- **Matrix operations**　CUTLASS MMA uses FP16/BF16 register fragments and FP32 accumulation. The 1×1 projection input gradient still uses cuBLAS GemmEx. Each channel-layout dWeight warp covers 16 output and 16 input channels. The spatial path uses 32×8.
+
+<a id="channel-933"></a>
+
+### Does the network update match?
+
+![How one channel buffer serves forward and backward, with its allocation cost](docs/research/tc933-layout.svg)
+
+We tested CIFAR-10 SEW-ResNet18 ADD from three epoch-100 checkpoints (seeds 2026, 2027 and 2028), one batch of 32 and four time steps each. Across all six FP16/BF16 cases, this version’s spatial and channel paths used the same AMP rounding policy. **First-step logits, loss, 62 parameter gradients, 60 buffers and updated parameters matched.** Each first CUDA Graph update also matched its eager counterpart. Incremental peak allocation during capture rose from 507.3 to 511.5 MiB, about 4.2 MiB more. This test covers one step. [Network checks](docs/research/tc933-network.csv)
+
+A separate forward check used two training batches per case without optimizer updates. Across 20 IF cells and 943,718,400 decisions, the two packed layouts had **zero spike differences** and bitwise-identical logits. The native IF kernel executed about 53% fewer warp instructions than the original IF and transpose kernels combined, excluding border initialization and allocation. [Event checks](docs/research/tc933-events.csv) · [IF counters](docs/research/tc933-if.csv)
+
+All 24 packed 3×3 weight-gradient cases matched the P9.32 binary bit for bit. Twelve unit-stride cases also tested the channel path. Stride-two cases use spatial bits and leave that CSV field empty. [Per-shape checks](docs/research/tc933-dw.csv) · [Nsight Compute counters](docs/research/tc933-profile.csv)
+
+<details>
+<summary>Enable the channel layout and repeat the comparisons</summary>
+
+Set `native_channels=True` together with `match_amp=True`. The standard IF and native BN requirements in the next section still apply. Module hooks at the hidden boundary preserve conventional packed spikes there. The example checks actual dispatch.
+
+```python
+import torch
+from snngrow.experimental import PackedResNet, PackedSpikes, packed_tensor_cores
+
+model = PackedResNet(sew="ADD", small_stem=True, num_classes=10,
+                     backend="cuda", add_backend="ordered", bn_mode="torch",
+                     memory_efficient=False, device="cuda").train()
+spikes = PackedSpikes.from_bool(torch.rand(4, 2, 3, 32, 32, device="cuda") < .25)
+with packed_tensor_cores(reuse_tiles=True, match_amp=True, native_channels=True) as calls:
+    with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+        seq = model(spikes, return_sequence=True)
+    loss = seq.float().mean(0).square().mean()
+loss.backward()
+assert calls["channel_forwards"] == calls["channel_dweights"] == 6
+assert calls["counted_dweights"] == calls["layout_reuses"] == 3
+```
+
+For an idle GPU, set `CHECKPOINT` and `DATA`. The optional `P932_EXTENSION` must be an absolute path to a trusted, ABI-compatible extension you built from `5a720eb`. Loading the extension executes native code. Omit `--previous` without this binary. For another physical GPU, set both `CUDA_VISIBLE_DEVICES` and the three commands’ `--device-index` accordingly.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_tc_channel --previous "$P932_EXTENSION" --output dw.json
+for dtype in fp16 bf16
+do
+  python -m tools.probe_tc_threshold --resume "$CHECKPOINT" --data "$DATA" \
+    --dtype "$dtype" --compare-channels --batches 1 --output "events-$dtype.json"
+  python -m tools.benchmark_sew_tensorcore --resume "$CHECKPOINT" --data "$DATA" \
+    --dtype "$dtype" --compare-channels --steps 8 --windows 4 --chunk 2 --duty .15 \
+    --output "train-$dtype.json"
+done
+```
+
+The layer benchmark starts with prepared NCHW, channels-last and packed operands. The network comparison covers PyTorch AMP and both AMP-matched packed layouts, reporting active and paced throughput, peak allocations and total NVML board energy. The figure uses Nsight Compute 2022.2 on a shared RTX 3090 at 3×3, stride 1, 128 frames, 64 input and output channels and independent 80% firing. We left clocks and caches unchanged and profiled each path once per precision. The counters cover the main kernel, excluding split merging. L1/TEX load sectors do not directly measure DRAM traffic or joules.
 
 </details>
 
@@ -2274,6 +2341,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 
 ## Development log and numerical limits
 
+- **P9.33** · [Native channel packing](#results-933) for the IF handoff and reuse of count planes in dWeight.
 - **P9.32** · [Reuse convolution windows and channel tiles](#results-932), align AMP rounding and measure training under contention.
 - **P9.31** · [Packed mixed-precision convolutions](#results-931), two cuDNN layouts and three-seed training comparisons.
 - **P9.30** · [Reuse spike gates](#results-930) and compare precision, throughput, memory and board energy on three seeds.
@@ -2330,6 +2398,8 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 - **P10.13** · Twelve checks cover both networks at 18 and 34 layers with FP32, FP16 and BF16, using 512 samples each. After matching reductions, precision and neuron arithmetic across PyTorch and SpikingJelly torch/CuPy, about 19.4 billion threshold decisions showed zero flips and the worst relative parameter-gradient L2 error was 3.58×10⁻⁶. Native settings still show flips and substantial gradient differences. Native SJ CuPy rejects BF16, so FP32 neuron adaptation is reported separately. The 34-layer weights saw only eight warm-up updates on 128 real images. Their convergence remains untested.
 - **P9.14** · New two- and three-stream tiles matched earlier kernels bitwise across 144 precision and shape cases. The integrated extension passed 12 additional reference comparisons and six small-batch checks.
 - **P9.13** · Completed the six CIFAR training runs and paired inference and backward comparisons above.
+
+**P9.33** Windows CPU passed 982 tests with 1,886 skipped. The isolated Linux CPU wheel passed 985 with 1,883 skipped. The SM86 CUDA wheel on RTX 3090 passed 3,057 unique tests with five skipped across temperature-limited runs. The Linux SM89 CUDA wheel built and imported successfully.
 
 **P9.32** Windows CPU passed 965 tests with 1,855 skipped. The isolated Linux CPU wheel passed 968 with 1,852 skipped. The SM86 CUDA wheel on RTX 3090 passed 3,009 with five skipped. The Linux SM89 CUDA wheel built and imported successfully.
 

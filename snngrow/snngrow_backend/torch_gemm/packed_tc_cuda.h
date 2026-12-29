@@ -18,3 +18,6 @@ at::Tensor packed_tc_point_dx_cuda(const at::Tensor& grad, const at::Tensor& wei
 std::vector<at::Tensor> packed_tc_if_cuda(const at::Tensor& current, bool save);
 at::Tensor packed_tc_if_backward_cuda(const at::Tensor& voltage, const at::Tensor& ds,
                                       const at::Tensor& dv);
+
+std::vector<at::Tensor> packed_tc_channel_if_cuda(const at::Tensor& current, bool save);
+at::Tensor packed_tc_channel_conv_cuda(const at::Tensor& tiles, const at::Tensor& operand, bool dw);

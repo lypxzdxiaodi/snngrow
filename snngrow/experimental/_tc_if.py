@@ -7,6 +7,7 @@ from torch.autograd.function import once_differentiable
 from ._backend import cuda_extension
 from .neurons import PackedIFCell
 from .packed import PackedSpikes
+from .tensorcore import _ChannelSpikes
 
 
 def check(unit, state, identity, cache):
@@ -25,8 +26,9 @@ def check(unit, state, identity, cache):
 
 class _IF(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, current):
-        bits, final, voltage = cuda_extension().packed_tc_if_cuda(current, True)
+    def forward(ctx, current, channel):
+        op = cuda_extension().packed_tc_channel_if_cuda if channel else cuda_extension().packed_tc_if_cuda
+        bits, final, voltage = op(current, True)
         ctx.set_materialize_grads(False)
         ctx.save_for_backward(voltage)
         # Keep the shared SEW-ADD gradient accumulator. Its forward carrier
@@ -42,13 +44,16 @@ class _IF(torch.autograd.Function):
             ds = voltage.new_empty(0)
         if dv is None:
             dv = voltage.new_empty(0)
-        return cuda_extension().packed_tc_if_backward_cuda(voltage, ds, dv)
+        return cuda_extension().packed_tc_if_backward_cuda(voltage, ds, dv), None
 
 
-def apply(current):
+def apply(current, *, channel=False):
     if torch.is_grad_enabled() and current.requires_grad:
-        bits, edge, final = _IF.apply(current)
+        bits, edge, final = _IF.apply(current, channel)
     else:
-        bits, final, _ = cuda_extension().packed_tc_if_cuda(current, False)
+        op = cuda_extension().packed_tc_channel_if_cuda if channel else cuda_extension().packed_tc_if_cuda
+        bits, final, _ = op(current, False)
         edge = None
+    if channel:
+        return _ChannelSpikes(bits, current.shape, edge), final
     return PackedSpikes._owned(bits, tuple(current.shape), edge), final

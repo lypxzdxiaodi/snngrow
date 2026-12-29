@@ -9,7 +9,7 @@ from torch.autograd.function import once_differentiable
 
 from ._backend import use_cuda, cuda_extension
 from .amp import autocast_weight
-from .tensorcore import _policy, _TensorConv
+from .tensorcore import _ChannelSpikes, _policy, _TensorConv
 from .linear import _as_packed, _validate
 
 
@@ -168,13 +168,20 @@ def packed_conv2d(spikes, weight, bias=None, stride=1, padding=0, dilation=1, gr
     reads FP16/BF16 weights and accumulates FP32 currents. Master parameters
     remain FP32. 'reference' forces tap-by-tap gating in the original dtype.
     """
-    spikes, carrier = _as_packed(spikes)
+    channel = isinstance(spikes, _ChannelSpikes)
+    if channel:
+        carrier = spikes.carrier
+    else:
+        spikes, carrier = _as_packed(spikes)
     _validate(spikes, weight, bias, 4)
     geometry = _geometry(spikes.shape, weight, stride, padding, dilation, groups)
     cuda = use_cuda(weight, backend)
     stats = _policy(weight, geometry, 1) if cuda else None
     if stats is not None:
-        return _TensorConv.apply(weight, bias, (spikes._data,), spikes.shape, geometry, stats, None, carrier)
+        bits = spikes.tiles if channel else spikes._data
+        return _TensorConv.apply(weight, bias, (bits,), spikes.shape, geometry, stats, None, carrier)
+    if channel:
+        raise RuntimeError("channel-packed edge requires its paired convolution")
     return _PackedConv2d.apply(carrier, spikes._data, weight, bias, spikes.shape, geometry, cuda)
 
 

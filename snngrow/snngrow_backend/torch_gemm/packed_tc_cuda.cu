@@ -344,3 +344,66 @@ at::Tensor packed_tc_point_dx_cuda(const at::Tensor& grad, const at::Tensor& wei
 }
 
 #include "packed_tc_if.cuh"
+
+#include "packed_tc_channel_if.cuh"
+
+namespace {
+template <class T, int W>
+at::Tensor channel_hidden(const at::Tensor& tiles, const at::Tensor& operand,
+                          int n, int ci, int co, bool dw) {
+    auto stream = c10::cuda::getCurrentCUDAStream().stream();
+    auto opts = operand.options().dtype(at::kFloat);
+    if (dw) {
+        auto out = at::empty({co, ci, 3, 3}, opts);
+        PackedSources src{};
+        src.ptr[0] = static_cast<const uint8_t*>(tiles.data_ptr());
+        src.terms = tiles.scalar_type() == at::kShort ? 1 : 2;
+        launch_dw<T, W, 1, true>(src, static_cast<const T*>(operand.data_ptr()),
+                                  out.data_ptr<float>(), n, ci, co, stream);
+        return out;
+    }
+    auto out = at::empty({n, co, W, W}, opts);
+    launch_forward<T, W, 1, false, 3>(tiles, operand, out, n, ci, co, stream);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return out;
+}
+
+template <class T>
+at::Tensor channel_width(const at::Tensor& tiles, const at::Tensor& x,
+                         int n, int ci, int co, int w, bool dw) {
+    if (w == 32) return channel_hidden<T, 32>(tiles, x, n, ci, co, dw);
+    if (w == 16) return channel_hidden<T, 16>(tiles, x, n, ci, co, dw);
+    return channel_hidden<T, 8>(tiles, x, n, ci, co, dw);
+}
+} // namespace
+
+// The producer supplies the physical zero halo. No spatial payload is
+// materialized in either pass. This interface is private to hidden edges.
+at::Tensor packed_tc_channel_conv_cuda(const at::Tensor& tiles, const at::Tensor& operand, bool dw) {
+    check_numeric(operand);
+    TORCH_CHECK(tiles.device() == operand.device() && tiles.layout() == at::kStrided &&
+                (tiles.scalar_type() == at::kShort || (dw && tiles.scalar_type() == at::kInt)) &&
+                tiles.dim() == 4 &&
+                tiles.size(0) > 0 && tiles.size(0) <= 65535 &&
+                tiles.size(1) > 0 && tiles.size(1) <= 64 && tiles.size(1) % 4 == 0 &&
+                tiles.size(2) == tiles.size(3) &&
+                (tiles.size(2) == 10 || tiles.size(2) == 18 || tiles.size(2) == 34),
+                "invalid packed hidden channel tiles");
+    const int n = tiles.size(0), ci = tiles.size(1) * 16, w = tiles.size(2) - 2;
+    const int64_t co = operand.size(dw ? 1 : 0);
+    TORCH_CHECK(co > 0 && co <= 1024 && co % 64 == 0 &&
+                operand.size(0) == (dw ? n : co) && operand.size(1) == (dw ? co : ci) &&
+                operand.size(2) == (dw ? w : 3) && operand.size(3) == (dw ? w : 3) &&
+                int64_t(n) * ci * w * w <= INT_MAX && n * co * w * w <= INT_MAX,
+                "invalid hidden convolution operand or batch size");
+    const c10::cuda::CUDAGuard guard(operand.device());
+    TORCH_CHECK(at::cuda::getCurrentDeviceProperties()->major >= 8, "SM80 required");
+    auto t = tiles.resolve_neg().contiguous();
+    auto x = operand.resolve_neg().contiguous(dw ? at::MemoryFormat::Contiguous :
+                                                  at::MemoryFormat::ChannelsLast);
+    if (reinterpret_cast<uintptr_t>(t.data_ptr()) % 4) t = t.clone();
+    if (reinterpret_cast<uintptr_t>(x.data_ptr()) % 4) x = x.clone();
+    if (x.scalar_type() == at::kHalf)
+        return channel_width<cutlass::half_t>(t, x, n, ci, co, w, dw);
+    return channel_width<cutlass::bfloat16_t>(t, x, n, ci, co, w, dw);
+}

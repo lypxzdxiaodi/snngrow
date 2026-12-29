@@ -19,7 +19,9 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**本轮进展**　[权重反传与 cuDNN](#results-932) · [对齐 AMP](#amp-932) · [训练与能耗](#train-932)
+**本轮进展**　[通道位流与归约](#results-933) · [整网验证与用法](#channel-933)
+
+**P9.32**　[权重反传与 cuDNN](#results-932) · [对齐 AMP](#amp-932) · [训练与能耗](#train-932)
 
 **P9.31**　[位打包 Tensor Core](#results-931) · [前向与反向对比](#layers-931)
 
@@ -917,6 +919,71 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
 ```
+
+</details>
+
+<a id="results-933"></a>
+
+## P9.33 · IF 直接输出通道位流
+
+**权重反传主内核的全局加载扇区减少约 48%（单路）和 43%（双路）。** 在 32×32 的测试中，新路径让一份输出梯度服务于 16 个输入通道。双路需要多执行约 38% 的 warp 指令来解码计数，所以保留为可选策略。两台服务器的 GPU 在本轮测量期间都有其他任务。下面报告硬件计数和数值验证结果，尚无空闲卡数据证明已超过 cuDNN channels-last 或降低了训练能耗。
+
+![三种位流路径的全局加载、warp 指令和 Tensor 管线活跃度](docs/research/tc933-profile-zh.svg)
+
+- **归约与解码**　两个输出片段轮流使用一块 6 KiB 共享内存，原来共需 12 KiB。保留四个 warp 的 FP32 归约顺序。空间位流的单路解码省去进位处理，多路将三次水平采样共用的位移提到循环外。
+- **跨层布局**　标准 SEW-ADD 块的第一个 IF 直接把同一像素的 16 个通道写入一个 16 位字。第二个 3×3 卷积的前向和反传共用它，不必保留第二份空间掩码。每个有效位置仍为 1 bit，零边界另占空间。步长 1 的 ADD 卷积可让权重反传直接读取低位和进位，精确保留最多三路重叠。公开 `PackedSpikes` 格式不变。
+- **矩阵运算**　CUTLASS MMA 在寄存器中使用 FP16/BF16 片段并按 FP32 累加，1×1 投影的输入梯度继续用 cuBLAS GemmEx。通道路径的权重反传每个 warp 计算 16 个输出与 16 个输入通道，空间路径为 32×8。
+
+<a id="channel-933"></a>
+
+### 整网更新是否一致？
+
+![单份通道位流如何服务两次计算及其显存代价](docs/research/tc933-layout-zh.svg)
+
+CIFAR-10 SEW-ResNet18 ADD 的三个种子（2026、2027、2028）分别从第 100 轮检查点取一个训练批次，批量 32，四时间步。FP16 和 BF16 共六组，逐组比较本版空间路径与通道路径，二者都开启 AMP 舍入对齐。**首步 logits、损失、62 个参数梯度、60 个缓冲区和更新后的参数一致**，各自的 CUDA Graph 首次更新也通过 eager 对照。图捕获分配峰值增量从 507.3 增至 511.5 MiB，增加约 4.2 MiB。测试只覆盖首步。[整网记录](docs/research/tc933-network.csv)
+
+另外，每组取两个训练批次做独立前向对照，不更新参数。两条位打包路径在 20 个 IF 节点的 943,718,400 次判定中记录到 **0 位差异**，logits 逐位一致。直接写通道位流时，IF 主内核的 warp 指令数比原 IF 与转置两个内核之和减少约 53%，此项计数不含零边界初始化和分配。[逐组脉冲对照](docs/research/tc933-events.csv) · [IF 计数](docs/research/tc933-if.csv)
+
+24 组 3×3 权重反传结果与 P9.32 二进制逐位一致，其中 12 组步长 1 的形状还验证了通道路径。步长 2 使用空间路径，CSV 中通道结果留空。[分形状校验](docs/research/tc933-dw.csv) · [Nsight Compute 计数](docs/research/tc933-profile.csv)
+
+<details>
+<summary>开启原生通道布局与复测</summary>
+
+使用 `native_channels=True` 时需同时启用 `match_amp=True`，沿用下节的标准 IF 和原生 BN 限制。在隐层边界注册模块钩子会让该连接保留常规位流。以下示例检查实际选中的路径。
+
+```python
+import torch
+from snngrow.experimental import PackedResNet, PackedSpikes, packed_tensor_cores
+
+model = PackedResNet(sew="ADD", small_stem=True, num_classes=10,
+                     backend="cuda", add_backend="ordered", bn_mode="torch",
+                     memory_efficient=False, device="cuda").train()
+spikes = PackedSpikes.from_bool(torch.rand(4, 2, 3, 32, 32, device="cuda") < .25)
+with packed_tensor_cores(reuse_tiles=True, match_amp=True, native_channels=True) as calls:
+    with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+        seq = model(spikes, return_sequence=True)
+    loss = seq.float().mean(0).square().mean()
+loss.backward()
+assert calls["channel_forwards"] == calls["channel_dweights"] == 6
+assert calls["counted_dweights"] == calls["layout_reuses"] == 3
+```
+
+空闲卡复测时，设置 `CHECKPOINT`、`DATA`，可选的 `P932_EXTENSION` 应指向自行从 `5a720eb` 构建且 ABI 相同的可信扩展绝对路径。加载扩展会执行原生代码。未准备旧二进制时去掉 `--previous`。若使用其他物理卡，同时修改 `CUDA_VISIBLE_DEVICES` 并为三条命令指定相同的 `--device-index`。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_tc_channel --previous "$P932_EXTENSION" --output dw.json
+for dtype in fp16 bf16
+do
+  python -m tools.probe_tc_threshold --resume "$CHECKPOINT" --data "$DATA" \
+    --dtype "$dtype" --compare-channels --batches 1 --output "events-$dtype.json"
+  python -m tools.benchmark_sew_tensorcore --resume "$CHECKPOINT" --data "$DATA" \
+    --dtype "$dtype" --compare-channels --steps 8 --windows 4 --chunk 2 --duty .15 \
+    --output "train-$dtype.json"
+done
+```
+
+单层工具比较预先准备好的 NCHW、channels-last 和位打包输入。整网工具比较原生 PyTorch AMP、对齐舍入的空间与通道路径，分别报告执行吞吐、含散热间隔的吞吐、分配峰值和 NVML 整卡能耗。上图为共享 RTX 3090 上的 Nsight Compute 2022.2 诊断，3×3、步长 1、128 帧、64 进出通道、独立 80% 发放。使用原时钟和缓存，每种精度、每条路径各一次，仅分析主内核，不含分段合并。加载扇区数来自 L1/TEX，不能直接换算成显存流量或焦耳。
 
 </details>
 
@@ -2274,6 +2341,7 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P9.33** · [原生通道位流](#results-933)，IF 直接生成通道位流，前向与权重反传复用位面。
 - **P9.32** · [卷积窗口与通道位面复用](#results-932)，对齐 AMP 舍入并比较共享负载下的训练表现。
 - **P9.31** · [混合精度位打包卷积](#results-931)，比较两种 cuDNN 布局及三个种子的整网训练。
 - **P9.30** · [复用脉冲位判断](#results-930)，对比三种子的整网精度、吞吐、显存与能耗。
@@ -2330,6 +2398,8 @@ with torch.no_grad():
 - **P10.13** · 对照 PyTorch、SpikingJelly torch 和 CuPy。18/34 层、FP32/FP16/BF16 共 12 组，每组 512 张。对齐归约、精度与神经元实现后，约 194 亿次阈值判断中未观察到翻转，最大参数梯度相对 L2 为 3.58×10⁻⁶。默认后端仍有翻转和明显梯度差异。原生 SJ CuPy 不接受 BF16，另测 FP32 神经元适配。34 层仅用 128 张真实图片做过 8 步预训练，尚无收敛结论。
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
+
+**P9.33** Windows CPU 通过 982 项、跳过 1,886 项。独立 Linux CPU wheel 通过 985 项、跳过 1,883 项。RTX 3090 的 SM86 CUDA wheel 按温度分段运行全量测试，按唯一测试 ID 汇总为 3,057 项通过、5 项跳过。SM89 Linux CUDA wheel 完成构建和导入检查。
 
 **P9.32** Windows CPU 通过 965 项、跳过 1,855 项。独立 Linux CPU wheel 通过 968 项、跳过 1,852 项。RTX 3090 的 SM86 CUDA wheel 通过 3,009 项、跳过 5 项。SM89 Linux CUDA wheel 完成构建和导入检查。
 
