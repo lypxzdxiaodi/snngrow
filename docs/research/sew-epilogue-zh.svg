@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="426" viewBox="0 0 1160 426">
+<title>卷积之后，何时执行 BN 和 IF？</title><desc>SEW-ResNet18   /   冻结 BN   /   128 帧   /   三条路径输出位流一致，均为 512 KiB   /   RTX 4090</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="426.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="394.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">卷积之后，何时执行 BN 和 IF？</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">SEW-ResNet18   /   冻结 BN   /   128 帧   /   三条路径输出位流一致，均为 512 KiB   /   RTX 4090</text>
+<text x="44" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">推理路径</text>
+<text x="307" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">活跃耗时  ·  µs</text>
+<text x="591" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">整卡能耗  ·  mJ</text>
+<text x="864" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">新增峰值  ·  MiB</text>
+<rect x="43.0" y="157.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="199" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">独立 BN 和 IF</text>
+<rect x="307.0" y="183.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="307.0" y="183.0" width="145.5" height="18.0" rx="4" fill="#72899d"/>
+<text x="558" y="199" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">149.89</text>
+<rect x="591.0" y="183.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="591.0" y="183.0" width="148.6" height="18.0" rx="4" fill="#72899d"/>
+<text x="842" y="199" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">117.10</text>
+<rect x="864.0" y="183.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="864.0" y="183.0" width="150.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="1115" y="199" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">32.00</text>
+<text x="44" y="250" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">融合 BN + IF</text>
+<rect x="307.0" y="234.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="307.0" y="234.0" width="130.3" height="18.0" rx="4" fill="#087e74"/>
+<text x="558" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">134.25</text>
+<rect x="591.0" y="234.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="591.0" y="234.0" width="131.2" height="18.0" rx="4" fill="#087e74"/>
+<text x="842" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">103.38</text>
+<rect x="864.0" y="234.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="864.0" y="234.0" width="77.8" height="18.0" rx="4" fill="#087e74"/>
+<text x="1115" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">16.50</text>
+<text x="44" y="301" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">按 64 个通道分块融合</text>
+<rect x="307.0" y="285.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="307.0" y="285.0" width="152.4" height="18.0" rx="4" fill="#296ba5"/>
+<text x="558" y="301" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">156.97</text>
+<rect x="591.0" y="285.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="591.0" y="285.0" width="142.8" height="18.0" rx="4" fill="#296ba5"/>
+<text x="842" y="301" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">112.53</text>
+<rect x="864.0" y="285.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="864.0" y="285.0" width="41.2" height="18.0" rx="4" fill="#296ba5"/>
+<text x="1115" y="301" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">8.75</text>
+<rect x="43.0" y="328.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="359" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">6 个限占空比窗口的中位数。活跃耗时含图重放与同步，整卡能耗计入间歇。</text>
+<text x="44" y="389" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">新增峰值按即时执行的分配器统计，不含图内存池。分块路径仍写出每块的 FP32 电流。</text>
+</g></svg>

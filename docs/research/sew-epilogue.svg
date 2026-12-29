@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="426" viewBox="0 0 1160 426">
+<title>Where should convolution hand off to BN and IF?</title><desc>SEW-ResNet18   /   frozen BN   /   128 frames   /   identical packed output, 512 KiB   /   RTX 4090</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="426.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="394.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">Where should convolution hand off to BN and IF?</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">SEW-ResNet18   /   frozen BN   /   128 frames   /   identical packed output, 512 KiB   /   RTX 4090</text>
+<text x="44" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Inference pipeline</text>
+<text x="307" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Active time  ·  µs</text>
+<text x="591" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Board energy  ·  mJ</text>
+<text x="864" y="142" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Extra peak  ·  MiB</text>
+<rect x="43.0" y="157.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="199" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">Separate BN and IF</text>
+<rect x="307.0" y="183.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="307.0" y="183.0" width="145.5" height="18.0" rx="4" fill="#72899d"/>
+<text x="558" y="199" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">149.89</text>
+<rect x="591.0" y="183.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="591.0" y="183.0" width="148.6" height="18.0" rx="4" fill="#72899d"/>
+<text x="842" y="199" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">117.10</text>
+<rect x="864.0" y="183.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="864.0" y="183.0" width="150.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="1115" y="199" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">32.00</text>
+<text x="44" y="250" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">Fused BN + IF</text>
+<rect x="307.0" y="234.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="307.0" y="234.0" width="130.3" height="18.0" rx="4" fill="#087e74"/>
+<text x="558" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">134.25</text>
+<rect x="591.0" y="234.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="591.0" y="234.0" width="131.2" height="18.0" rx="4" fill="#087e74"/>
+<text x="842" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">103.38</text>
+<rect x="864.0" y="234.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="864.0" y="234.0" width="77.8" height="18.0" rx="4" fill="#087e74"/>
+<text x="1115" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">16.50</text>
+<text x="44" y="301" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">64-channel tiles</text>
+<rect x="307.0" y="285.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="307.0" y="285.0" width="152.4" height="18.0" rx="4" fill="#296ba5"/>
+<text x="558" y="301" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">156.97</text>
+<rect x="591.0" y="285.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="591.0" y="285.0" width="142.8" height="18.0" rx="4" fill="#296ba5"/>
+<text x="842" y="301" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">112.53</text>
+<rect x="864.0" y="285.0" width="165.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="864.0" y="285.0" width="41.2" height="18.0" rx="4" fill="#296ba5"/>
+<text x="1115" y="301" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">8.75</text>
+<rect x="43.0" y="328.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="359" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">Median of six paced windows. Active time includes replay and synchronization. Energy includes pauses.</text>
+<text x="44" y="389" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">Eager peak excludes the graph pool. The tiled path still writes an FP32 current for each tile.</text>
+</g></svg>

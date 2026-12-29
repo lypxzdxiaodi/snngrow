@@ -639,9 +639,9 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                     continue;
                 }
             }
-            // For pairs, only take the all-tied loop when every channel
+            // Only take the all-tied loop when every channel
             // fires. Otherwise retain the empty-channel skips below.
-            if (tied == 0xffffffffu && (triple || planes == 0xffffffffu)) {
+            if (tied == 0xffffffffu && planes == 0xffffffffu) {
                 // A shorter loop keeps both paths hot on mixed stripes.
                 #pragma unroll 2
                 for (int c = 0; c < chunk; ++c)
@@ -653,9 +653,12 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             static_assert(chunk == 16 && lines == 33 && threads == 128);
             #pragma unroll 2
             for (int c = 0; c < chunk; ++c) {
-                if (tied & (1u << c))
-                    tied_channel<S>(sum, filter, tile, c, y, x);
-                else if (planes & (1u << (c + 16)))
+                if (tied & (1u << c)) {
+                    // Matching low/high bits encode either zero or three.
+                    // Only inspect the majority vote on a matching stripe.
+                    if (planes & (1u << c))
+                        tied_channel<S>(sum, filter, tile, c, y, x);
+                } else if (planes & (1u << (c + 16)))
                     add_triple_channel<3>(sum, filter, tile, c, y, x);
                 else if (planes & (1u << c))
                     add_triple_channel<2>(sum, filter, tile, c, y, x);
