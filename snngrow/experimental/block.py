@@ -8,6 +8,7 @@ from torch.utils.checkpoint import checkpoint
 
 from ._backend import cuda_extension, use_cuda
 from .conv import PackedConv2d
+from .tensorcore import _check_replay
 from . import _if_bn
 from .linear import _as_packed
 from .neurons import PackedIFCell, PackedPLIFCell
@@ -105,6 +106,8 @@ class PackedConvBNNeuron(nn.Module):
         add = getattr(self, "add_backend", "auto")
 
         tracing = hasattr(torch, "compiler") and torch.compiler.is_compiling()
+        if training and self.memory_efficient and torch.is_grad_enabled() and not tracing:
+            _check_replay(self.conv)
         # Keep an overridden BN.forward on its original autograd path.
         cache = (not self.memory_efficient and not tracing and type(bn) is nn.BatchNorm2d
                  and _CACHE_CURRENT.get() is not None)
@@ -183,6 +186,8 @@ class PackedConvBNNeuron(nn.Module):
     def _finish(self, x, current, state=None, identity=None, fused_terms=False):
         if (self.memory_efficient and torch.is_grad_enabled() and
                 use_cuda(current, self.conv.backend) and self.cell.backend != "reference"):
+            if not (hasattr(torch, "compiler") and torch.compiler.is_compiling()):
+                _check_replay(self.conv)
             if state is not None and (not isinstance(state, torch.Tensor) or
                                       state.shape != current.shape[1:] or
                                       state.dtype != current.dtype or state.device != current.device):

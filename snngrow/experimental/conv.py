@@ -9,6 +9,7 @@ from torch.autograd.function import once_differentiable
 
 from ._backend import use_cuda, cuda_extension
 from .amp import autocast_weight
+from .tensorcore import _policy, _TensorConv
 from .linear import _as_packed, _validate
 
 
@@ -170,8 +171,11 @@ def packed_conv2d(spikes, weight, bias=None, stride=1, padding=0, dilation=1, gr
     spikes, carrier = _as_packed(spikes)
     _validate(spikes, weight, bias, 4)
     geometry = _geometry(spikes.shape, weight, stride, padding, dilation, groups)
-    return _PackedConv2d.apply(carrier, spikes._data, weight, bias, spikes.shape,
-                               geometry, use_cuda(weight, backend))
+    cuda = use_cuda(weight, backend)
+    stats = _policy(weight, geometry, 1) if cuda else None
+    if stats is not None:
+        return _TensorConv.apply(weight, bias, (spikes._data,), spikes.shape, geometry, stats, carrier)
+    return _PackedConv2d.apply(carrier, spikes._data, weight, bias, spikes.shape, geometry, cuda)
 
 
 def conv2d_reference(spikes, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):

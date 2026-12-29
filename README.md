@@ -19,7 +19,9 @@ The trainer supports custom packed networks, Spiking ResNet and SEW-ResNet. Acro
 
 FP32 inference shares checkpoints across backends. Memory counts peak PyTorch allocator growth above prepared inputs and weights. [RTX 4090 inference energy](#power) · [Measurement details](#results) · [Development log](#updates) · [Credits and citation](#cite)
 
-**Latest work**　[Weight gradients](#results-930) · [Mixed precision](#precision-930) · [cuDNN comparison](#results-929) · [IF + BN fusion](#ifbn-929) · [Cold start](#cold-929) · [Channel replay](#channel-929)
+**Latest work**　[Packed Tensor Cores](#results-931) · [Forward and backward](#layers-931)
+
+**Previous work**　[Weight gradients](#results-930) · [Mixed precision](#precision-930) · [cuDNN comparison](#results-929) · [IF + BN fusion](#ifbn-929) · [Cold start](#cold-929) · [Channel replay](#channel-929)
 
 **Training results**　[Training graphs and energy](#epoch) · [Convolution and gradients](#partial) · [Spike transport](#transport) · [Mixed-precision gradients](#readout) · [Custom CUDA Graphs](#custom)
 
@@ -912,6 +914,73 @@ python -m tools.benchmark_cifar_tiles --dual-only --ordered --batches 64 128 \
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
+```
+
+</details>
+
+<a id="results-931"></a>
+
+## P9.31 · Packed convolution on Tensor Cores
+
+**The new kernels raise packed training throughput by 35% in FP16 and 34% in BF16.** Native PyTorch AMP still leads in throughput and measured board energy. The packed path uses about 6.5% less memory at CUDA Graph capture. These are short runs on an RTX 4060 Laptop, with measurements for each precision taken on the same GPU.
+
+![Packed training throughput, energy and memory](docs/research/sew-tc-train.svg)
+
+[Training measurements](docs/research/sew-tc-train.csv) · [First-step gradient comparisons](docs/research/sew-tc-grad.csv)
+
+**How the computation works.** Each spike stream stays at one bit per event. A warp transposes bits from spatial to channel order. For two or three streams, two bit planes preserve counts from zero through three. Only register fragments expand to FP16 or BF16 for CUTLASS 16×8×16 matrix multiply-accumulate (MMA). These are numeric Tensor Core operations. The gate backend remains available for conditional addition. No dense spike map or dense im2col buffer is created by the packed kernels.
+
+The 3×3 forward and weight gradient accumulate in FP32. Backward reads the original bits, shares a three-tap window and combines partial weights in fixed order. Numeric 3×3 input gradients use cuDNN and widen to FP32. Shortcut 1×1 input gradients use cuBLAS GemmEx with FP32 accumulation. The policy is opt-in because it rounds the incoming gradient to the autocast dtype. Use appropriate loss scaling and check gradients for overflow.
+
+<a id="layers-931"></a>
+
+### When does it beat cuDNN?
+
+![Convolution latency against the faster dense layout](docs/research/sew-tc-layers.svg)
+
+At 80% firing, packed forward won **9 of 12** comparisons against NCHW and **5 of 12** against the faster of NCHW and channels_last. On the 32×32 three-stream FP16 projection it took **285 µs** versus **414 µs** for the faster dense baseline. The weight gradient still took **781 µs** versus **466 µs**. This remains the largest gap. [Per-shape times and errors](docs/research/sew-tc-layers.csv)
+
+**Gradient agreement.** On individual convolutions, relative L2 error against native AMP stayed below 0.00030 in FP16 and 0.0024 in BF16. For the first full-model update, logits matched the packed gate path on all six checkpoint/precision pairs. The largest relative gradient errors versus gates were 0.00024 and 0.00192. Against PyTorch AMP the same comparison reached **0.695 and 0.899**, with 0–4 changed predictions per batch. The packed model retains FP32 currents through normalization. Errors near firing thresholds can propagate through the network. Treat these paths as numerically distinct.
+
+### Try packed MMA
+
+```python
+import torch
+from snngrow.experimental import PackedConv2d, PackedSpikes, packed_tensor_cores
+
+conv = PackedConv2d(64, 128, 3, stride=2, padding=1, bias=False,
+                    device="cuda", backend="cuda")
+bits = PackedSpikes.from_bool(torch.rand(8, 64, 32, 32, device="cuda") < .8)
+with packed_tensor_cores() as calls, torch.autocast("cuda", dtype=torch.bfloat16):
+    current = conv(bits)
+current.square().mean().backward()
+assert calls["forward"] == calls["dweight"] == 1
+```
+
+Use SM80+ CUDA autocast, `memory_efficient=False`, 8/16/32 square inputs, stride 1 or 2, 3×3 padding 1, unit dilation, one group and 64–1024 input and output channels in multiples of 64. CPU, FP32, torch.compile and unsupported geometries retain their existing implementations. Use `packed_terms_conv2d` with a bias-free filter for ADD. Inspect the counters during eager execution or graph capture. Graph replays do not re-enter Python.
+
+<details>
+<summary>Measurement protocol and Linux commands for P9.31</summary>
+
+- **Operators.** Six shapes per precision, 128 frames, independent streams, 11 shuffled rounds of four calls per graph. The packed timing includes channel packing, padding and forward weight layout. Both dense baselines start from summed numeric inputs. Phase inputs use their target precision. The two input-gradient operands are numeric on every path.
+- **Network.** CIFAR-10 SEW-ResNet18 ADD, T=4, batch 32, three checkpoints (seeds 2026–2028 at epochs 100, 99 and 94). Each path ran three windows per checkpoint with the same eight batches, restored weights, fresh momentum and LR 0.001. FP16 used a fixed loss scale of 32. We checked 13 MMA forwards, 13 MMA weight gradients, 13 numeric 3×3 input gradients and three cuBLAS calls per update. The stem and 4×4 stages retain gates. All first graph updates matched eager results for their own path. IF-BN backward fusion and TF32 were off.
+- **Scope.** Windows, Python 3.13, PyTorch 2.6.0+cu124, CUDA Toolkit 12.8 and cuDNN 9.1.0. Training includes device copies, SGD, metrics and polling. Data preparation and capture are excluded. Incremental capture peaks exclude earlier graphs. Windows NVML includes desktop activity and a 0.5 s tail for each window. Training reached 59°C sampled. These windows cannot establish steady-state power or convergence.
+- **Profiling.** Both server GPUs were busy. Disassembly of the Linux SM89 build confirmed FP16 and BF16 HMMA. In the 32×32 stride-one two-stream case the driver reported theoretical residency of 20/48 warps for forward (88 registers/thread) and 48/48 for dWeight (39 registers/thread). Nsight Compute 2025.4.1 on WSL returned `ERR_NVGPUCTRPERM`. Actual occupancy and stall counters remain unmeasured.
+
+Use one idle Linux GPU with nvcc, a matching NVML index, a trusted full checkpoint and new output paths for each seed. Hardware counters require profiling access.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_tc_conv --device-index 0 --rate .8 --rounds 11 --output conv.json
+for dtype in fp16 bf16; do
+  python -m tools.benchmark_sew_tensorcore --resume best.pt --data ./data \
+    --device-index 0 --windows 3 --steps 8 --start-temp 53 \
+    --dtype "$dtype" --output "train-$dtype.json"
+done
+ncu --clock-control none --cache-control none --profile-from-start off \
+  --kernel-name-base function -k 'regex:.*(pack_channel_tiles|gate_mma|packed_dw_mma).*' \
+  --section LaunchStats --section SpeedOfLight --section WarpStateStats \
+  -o packed-mma python -m tools.benchmark_tc_conv --device-index 0 --profile
 ```
 
 </details>
@@ -2133,6 +2202,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 
 ## Development log and numerical limits
 
+- **P9.31** · [Packed mixed-precision convolutions](#results-931), two cuDNN layouts and three-seed training comparisons.
 - **P9.30** · [Reuse spike gates](#results-930) and compare precision, throughput, memory and board energy on three seeds.
 - **P9.29** · [Reuse packed windows for weight gradients](#results-929), integrate IF + BN backward, measure training and replay selected filters.
 - **P9.28** · [Optimize backward and benchmark full SGD updates](#backward-928), layer fusion and threshold replay.
@@ -2187,6 +2257,8 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 - **P10.13** · Twelve checks cover both networks at 18 and 34 layers with FP32, FP16 and BF16, using 512 samples each. After matching reductions, precision and neuron arithmetic across PyTorch and SpikingJelly torch/CuPy, about 19.4 billion threshold decisions showed zero flips and the worst relative parameter-gradient L2 error was 3.58×10⁻⁶. Native settings still show flips and substantial gradient differences. Native SJ CuPy rejects BF16, so FP32 neuron adaptation is reported separately. The 34-layer weights saw only eight warm-up updates on 128 real images. Their convergence remains untested.
 - **P9.14** · New two- and three-stream tiles matched earlier kernels bitwise across 144 precision and shape cases. The integrated extension passed 12 additional reference comparisons and six small-batch checks.
 - **P9.13** · Completed the six CIFAR training runs and paired inference and backward comparisons above.
+
+**P9.31** Windows CUDA passed 2,893 tests and skipped 27. Windows CPU passed 949 and skipped 1,822. The isolated Linux CPU wheel passed 952 and skipped 1,819. CUDA 11.8 built the new kernels for SM86 and SM89. The SM89 kernels from the Linux wheel also launched under WSL. Neither server ran the new GPU tests.
 
 **P9.30** On the RTX 4060 Laptop, the Windows CUDA suite passed 2,823 tests and skipped 27 with Python 3.13, PyTorch 2.6.0+cu124, CUDA Toolkit 12.8 and triton-windows 3.2.0.post21. The Windows CPU run passed 932 and skipped 1,769. The installed Linux CPU wheel passed 935 and skipped 1,766. The Linux CUDA wheel built successfully and matched the in-place extension byte for byte. The busy servers precluded running that wheel on a 4090 or 3090.
 

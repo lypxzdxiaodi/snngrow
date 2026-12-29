@@ -7,6 +7,7 @@ from torch.autograd.function import once_differentiable
 
 from ._backend import cuda_extension, use_cuda
 from .amp import autocast_weight
+from .tensorcore import _policy, _TensorConv
 from .conv import _geometry, _input_grad
 from .linear import _validate
 from .packed import PackedSpikes
@@ -155,6 +156,10 @@ def sum_current(terms, conv, mode):
         # caller changes the schedule in between forward and backward.
         edges = ((terms.gradient,) if isinstance(terms, _ProjectionTerms)
                  else tuple(x._carrier for x in terms))
+        stats = _policy(conv.weight, geometry, len(terms))
+        if stats is not None and (conv.weight.size(2) == 3 or mode == "ordered"):
+            return _TensorConv.apply(conv.weight, None, physical, first.shape,
+                                     geometry, stats, *edges), route
         return _Terms.apply(conv.weight, physical, first.shape, geometry, mode, *edges), route
     if mode == "fused" and len(terms) > 1:
         raise RuntimeError("unsupported packed ADD fusion geometry or missing CUDA kernels")

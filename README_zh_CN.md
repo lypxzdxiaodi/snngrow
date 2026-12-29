@@ -19,7 +19,9 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**本轮进展**　[权重梯度与 cuDNN](#results-930) · [混合精度训练](#precision-930) · [对比 cuDNN](#results-929) · [启用 IF-BN 融合](#ifbn-929) · [冷启动训练](#cold-929) · [按通道重算](#channel-929)
+**本轮进展**　[位打包 Tensor Core](#results-931) · [前向与反向对比](#layers-931)
+
+**前期工作**　[权重梯度与 cuDNN](#results-930) · [混合精度训练](#precision-930) · [对比 cuDNN](#results-929) · [启用 IF-BN 融合](#ifbn-929) · [冷启动训练](#cold-929) · [按通道重算](#channel-929)
 
 **训练实测**　[训练图与整卡能耗](#epoch) · [卷积与反向传播](#partial) · [脉冲传输](#transport) · [混合精度梯度](#readout) · [自定义训练图](#custom)
 
@@ -912,6 +914,73 @@ python -m tools.benchmark_cifar_tiles --dual-only --ordered --batches 64 128 \
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
+```
+
+</details>
+
+<a id="results-931"></a>
+
+## P9.31 · 用 Tensor Core 计算位打包卷积
+
+**与原位打包门控路径相比，新内核将 FP16 训练吞吐提高了 35%，BF16 提高了 34%。** 原生 PyTorch AMP 的吞吐更高，实测整卡能耗更低。位打包路径在 CUDA Graph 捕获时的分配峰值增量低约 6.5%。本轮为 RTX 4060 Laptop 短测，两种精度在同一张卡上分别对照。
+
+![位打包训练吞吐、能耗与显存](docs/research/sew-tc-train-zh.svg)
+
+[训练数据](docs/research/sew-tc-train.csv) · [首步梯度对照](docs/research/sew-tc-grad.csv)
+
+**脉冲如何进入 Tensor Core？** 每路脉冲仍按每个事件 1 bit 存储。线程束将位从空间方向转为通道方向，双路和三路使用两个位面保存 0 到 3 的精确计数。只有送入 CUTLASS 16×8×16 矩阵乘累加（MMA）的寄存器片段才展开为 FP16 或 BF16。Tensor Core 执行数值乘累加，原有条件加法路径仍可选。位打包内核不生成整张浮点脉冲图或稠密 im2col 缓冲区。
+
+3×3 前向和权重梯度均使用 FP32 累加。反向直接读取原始位流，复用三个横向卷积位置的窗口，按固定顺序归并部分权重梯度。3×3 输入梯度使用 cuDNN，结果转回 FP32。捷径分支的 1×1 输入梯度用 cuBLAS GemmEx 计算，FP32 累加。新策略会把传入梯度舍入到自动混合精度指定的类型，因此需要显式开启，并配合适当的损失缩放和溢出检查。
+
+<a id="layers-931"></a>
+
+### 哪些场景快于 cuDNN？
+
+![相对两种稠密布局中较快一项的卷积时延](docs/research/sew-tc-layers-zh.svg)
+
+80% 发放率下，位打包前向对比 NCHW 赢了 **9/12** 组，对比 NCHW 与 channels_last 中较快的一种赢了 **5/12** 组。32×32 三路 FP16 投影的前向耗时为 **285 µs**，更快的稠密对照为 **414 µs**。同一层的权重反传仍需 **781 µs**，稠密对照为 **466 µs**。这仍是最大的性能差距。[逐形状时延与误差](docs/research/sew-tc-layers.csv)
+
+**梯度是否一致？** 单层相对原生 AMP 的 L2 相对误差，FP16 低于 0.00030，BF16 低于 0.0024。整网首步中，三个检查点与两种精度组成的六组测试均与位打包门控路径的 logits 一致，两种精度下的最大梯度相对误差分别低于 0.00024 和 0.00192。对比原生 PyTorch AMP，最大梯度相对误差则达到 **0.695 和 0.899**，每批 32 张中有 0–4 个预测发生变化。位打包模型保留 FP32 电流用于归一化，阈值附近的微小差异可能逐层传播，两条路径的训练数值仍有明显区别。
+
+### 使用位打包 MMA
+
+```python
+import torch
+from snngrow.experimental import PackedConv2d, PackedSpikes, packed_tensor_cores
+
+conv = PackedConv2d(64, 128, 3, stride=2, padding=1, bias=False,
+                    device="cuda", backend="cuda")
+bits = PackedSpikes.from_bool(torch.rand(8, 64, 32, 32, device="cuda") < .8)
+with packed_tensor_cores() as calls, torch.autocast("cuda", dtype=torch.bfloat16):
+    current = conv(bits)
+current.square().mean().backward()
+assert calls["forward"] == calls["dweight"] == 1
+```
+
+适用条件为 SM80 及以上 GPU、CUDA 自动混合精度、`memory_efficient=False`、边长为 8/16/32 的方形输入、步长 1 或 2、3×3 卷积填充 1、膨胀率 1、单组及 64–1024 之间的 64 倍数输入输出通道。CPU、FP32、torch.compile 和未覆盖的形状沿用原实现。ADD 通过 `packed_terms_conv2d` 传入无偏置卷积。可在即时执行或图捕获时检查计数，图回放不重复执行 Python。
+
+<details>
+<summary>P9.31 计量条件与 Linux 复测命令</summary>
+
+- **单层。** 每种精度六种形状，128 帧，独立发放的位流，每张图调用四次，交错随机测试 11 轮。计时包含通道位重排、填充和前向权重布局转换。两条稠密对照都使用提前求和的数值输入。各阶段按目标精度准备操作数。各路径的输入梯度均使用两个数值操作数。
+- **整网。** CIFAR-10 SEW-ResNet18 ADD、T=4、批量 32。种子 2026–2028 分别使用第 100、99、94 轮检查点。每个检查点每条路径测三个窗口，恢复权重并重置动量，使用相同八批数据，学习率 0.001。FP16 固定损失缩放为 32。逐次核对 13 个 MMA 前向、13 个 MMA 权重反传、13 个数值 3×3 输入梯度和三次 cuBLAS 调用。输入层和 4×4 阶段保留门控。各路径首步图回放均与自身即时执行一致。关闭 IF-BN 反向融合和 TF32。
+- **计量范围。** Windows、Python 3.13、PyTorch 2.6.0+cu124、CUDA Toolkit 12.8、cuDNN 9.1.0。训练包含设备内复制、SGD、指标和监测开销，不含数据准备及图捕获。捕获分配峰值扣除之前已驻留的图。Windows NVML 整卡读数包含桌面活动和每个窗口额外的 0.5 秒，训练最高采样温度为 59°C。短窗口不能验证持续负载功耗和收敛。
+- **性能分析。** 两台服务器的显卡均在忙。Linux SM89 构建的反汇编确认了 FP16 和 BF16 HMMA 指令。32×32、步长 1、双路输入时，驱动给出的理论驻留上限为前向 20/48 个线程束（每线程 88 个寄存器）、权重梯度 48/48 个线程束（每线程 39 个寄存器）。WSL 上的 Nsight Compute 2025.4.1 返回 `ERR_NVGPUCTRPERM`，尚未取得实际占用率和停顿计数。
+
+在 Linux 上使用一张空闲 GPU、nvcc、对应的物理 NVML 编号和可信的完整训练检查点，每个种子指定全新的输出路径。硬件计数器需要性能分析权限。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_tc_conv --device-index 0 --rate .8 --rounds 11 --output conv.json
+for dtype in fp16 bf16; do
+  python -m tools.benchmark_sew_tensorcore --resume best.pt --data ./data \
+    --device-index 0 --windows 3 --steps 8 --start-temp 53 \
+    --dtype "$dtype" --output "train-$dtype.json"
+done
+ncu --clock-control none --cache-control none --profile-from-start off \
+  --kernel-name-base function -k 'regex:.*(pack_channel_tiles|gate_mma|packed_dw_mma).*' \
+  --section LaunchStats --section SpeedOfLight --section WarpStateStats \
+  -o packed-mma python -m tools.benchmark_tc_conv --device-index 0 --profile
 ```
 
 </details>
@@ -2133,6 +2202,7 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P9.31** · [混合精度位打包卷积](#results-931)，比较两种 cuDNN 布局及三个种子的整网训练。
 - **P9.30** · [复用脉冲位判断](#results-930)，对比三种子的整网精度、吞吐、显存与能耗。
 - **P9.29** · [通过位面复用加速权重梯度](#results-929)，接入 IF-BN 反向融合，按通道重算并实测训练。
 - **P9.28** · [优化反向传播并验证整网 SGD](#backward-928)，对比层间融合和阈值重算。
@@ -2187,6 +2257,8 @@ with torch.no_grad():
 - **P10.13** · 对照 PyTorch、SpikingJelly torch 和 CuPy。18/34 层、FP32/FP16/BF16 共 12 组，每组 512 张。对齐归约、精度与神经元实现后，约 194 亿次阈值判断中未观察到翻转，最大参数梯度相对 L2 为 3.58×10⁻⁶。默认后端仍有翻转和明显梯度差异。原生 SJ CuPy 不接受 BF16，另测 FP32 神经元适配。34 层仅用 128 张真实图片做过 8 步预训练，尚无收敛结论。
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
+
+**P9.31** Windows CUDA 全量测试通过 2,893 项，跳过 27 项。Windows CPU 通过 949 项、跳过 1,822 项。独立 Linux CPU wheel 通过 952 项、跳过 1,819 项。CUDA 11.8 编译通过 SM86 和 SM89，Linux SM89 wheel 中的新内核也在本机 WSL 下完成启动验证，未在服务器显卡执行。
 
 **P9.30** 在 RTX 4060 Laptop 上运行 Windows CUDA 全套测试，通过 2,823 项、跳过 27 项。环境为 Python 3.13、PyTorch 2.6.0+cu124、CUDA Toolkit 12.8 和 triton-windows 3.2.0.post21。Windows CPU 通过 932 项、跳过 1,769 项。独立安装的 Linux CPU wheel 通过 935 项、跳过 1,766 项。Linux CUDA wheel 已构建，扩展与源码目录构建的二进制逐字节相同。因服务器繁忙，尚未在 4090 或 3090 上运行本版 wheel。
 

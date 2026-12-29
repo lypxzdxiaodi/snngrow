@@ -33,6 +33,7 @@
 #include "torch_gemm/packed_norm_cuda.h"
 #include "torch_gemm/packed_temporal_cuda.h"
 #include "torch_gemm/packed_amp_cuda.h"
+#include "torch_gemm/packed_tc_cuda.h"
 #include "torch_gemm/packed_block_cuda.h"
 #include "torch_gemm/packed_skip_cuda.h"
 #include "torch_gemm/replay_cuda.h"
@@ -105,6 +106,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("packed_bn_coefficients_cuda", &packed_bn_coefficients_cuda);
   m.def("packed_bn_grad_inplace_cuda", &packed_bn_grad_inplace_cuda);
   m.def("packed_terms_cuda", &packed_terms_cuda);
+  m.def("packed_tc_cuda", &packed_tc_cuda);
+  m.def("packed_tc_point_dx_cuda", &packed_tc_point_dx_cuda);
   m.def("packed_ordered_cuda", &packed_ordered_cuda);
   m.def("packed_counted_cuda", &packed_counted_cuda);
   m.def("packed_terms_dw_cuda", &packed_terms_dw_cuda);

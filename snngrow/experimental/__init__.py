@@ -4,6 +4,7 @@ from . import _ops as _ops
 from .packed import PackedSpikes
 from .transport import PackedAddPair
 from .amp import FP32Readout, dense_gate_conv2d, rounded_cupy_plif
+from .tensorcore import packed_tensor_cores
 from .multiply import packed_mul
 from .linear import PackedLinear, linear_reference, packed_linear
 from .conv import PackedConv2d, conv2d_reference, packed_conv2d
@@ -30,7 +31,7 @@ from .reduce import (PackedGlobalSumPool2d, PackedGlobalAvgPool2d,
 
 __all__ = [
     "FP32Readout", "rounded_cupy_plif",
-    "dense_gate_conv2d",
+    "dense_gate_conv2d", "packed_tensor_cores",
     "PackedAddPair",
     "PackedSpikes", "PackedLinear", "PackedConv2d", "PackedSigmoid", "PackedLIFCell",
     "PackedIFCell", "PackedPLIFCell", "PackedBatchNorm2d", "packed_batch_norm2d",
