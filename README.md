@@ -19,7 +19,7 @@ The trainer supports custom packed networks, Spiking ResNet and SEW-ResNet. Acro
 
 FP32 inference shares checkpoints across backends. Memory counts peak PyTorch allocator growth above prepared inputs and weights. [RTX 4090 inference energy](#power) · [Measurement details](#results) · [Development log](#updates) · [Credits and citation](#cite)
 
-**Latest work**　[Three-stream convolution](#transport) · [Tiling and counters](#sew-counters) · [Fusion and memory](#sew-fusion)
+**Latest work**　[Adaptive convolution](#transport) · [Single-kernel inference](#one-kernel) · [Training steps](#sew-step)
 
 **Training results**　[Training graphs and energy](#epoch) · [Convolution and gradients](#partial) · [Spike transport](#transport) · [Mixed-precision gradients](#readout) · [Custom CUDA Graphs](#custom)
 
@@ -918,6 +918,74 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
 
 <a id="transport"></a>
 
+### Adaptive scheduling for three packed streams
+
+![Latency and gross board energy with and without automatic selection](docs/research/adaptive-stripes.svg)
+
+On CIFAR-10 SEW-ResNet18 ADD, the default `auto` now selects the ordered CUDA tile for large three-stream 32×32 projections with a 3×3 kernel and stride 2. Layer latency fell **39.4%** (236.42 → 143.23 µs) and board energy fell **39.5%** (239.05 → 144.73 mJ). Most of this comes from kernel selection. The previous explicit ordered path took 144.77 µs and 141.78 mJ. Its latency improvement was 1.1%. Measured energy ranges for the two ordered versions overlap.
+
+We replayed the first validation batch from three checkpoints (seeds 2026–2028), 32 images × four steps, 64 → 128 channels. Bars show the median of the three per-seed medians. Event timing covers graphs of eight layer calls, excluding setup. Separate NVML intervals include pauses. Starting with the same packed streams, decoding and adding them in one pass before cuDNN took 158.58 µs. Pre-summed cuDNN took 148.74 µs.
+
+The gate stays numeric. Within a 4×16 output stripe, a warp votes on all nine input rows, including shared halos, for 16 input channels. If no site contains two or more spikes, the warp reads only parity for the additions and skips inactive channels. Otherwise it checks the highest occupied count per channel. Dense and all-tied fast paths stay in place. Both loops interleave two channels, keeping additions in order. Each new input reselects the loop inside CUDA Graph replay. No host readback or global count map is needed.
+
+On seed 2026, 522 of 2,048 channel groups had no overlap. With warm caches, Nsight Compute 2022.3 measured **117.72 → 117.21 million** warp instructions for ordered. Short scoreboard stalls fell from 10.27% to 8.13%, with 80 registers per thread and 509,325,568 active FP32 additions in both builds. The previous auto kernel used 220.46 million instructions. Explicit row prefetch and per-pixel branches did not improve the selected tile.
+
+<a id="one-kernel"></a>
+
+#### Single-kernel inference
+
+![Three ways of consuming convolution currents](docs/research/single-triple.svg)
+
+One CUDA launch consumes three 1-bit streams, applies frozen BN, carries IF voltage in registers for four steps and writes packed spikes. Aligned eight-filter loads reuse the transposed shared weight tile. All three outputs match byte for byte. The single kernel needs only **0.50 MiB** of extra eager allocation. It takes 153.47 µs versus 147.58 µs for convolution followed by fused BN + IF. Energy ranges overlap. This Linux nvcc experiment covers 64 → 128 channels, FP32 and zero external state. It stays outside the training and default inference paths.
+
+<a id="sew-step"></a>
+
+#### Does this improve the training step?
+
+![Active throughput and gross energy ranges in eager training](docs/research/sew-updates.svg)
+
+**No consistent whole-network speedup yet.** With fresh SGD, auto went from 864 to 863 active images/s. Ordered fell from 967 to 823, with overlapping ranges. PyTorch with cuDNN reached 491. Each of four windows per backend starts from the same seed-2026 checkpoint and uses the same five prepared training batches. This includes forward, CE, backward, SGD and synchronization. The energy counter includes pauses at 8% target duty. Data loading, encoding and setup are excluded.
+
+CUDA Graph replay isolates the kernel work. Over 24 rounds on a fixed batch, auto forward including CE went from **4.615 to 4.514 ms**, backward from 12.249 to 12.265 ms and the combined duration from **16.868 to 16.779 ms**. New auto finished sooner in 23 of 24 comparisons. Explicit ordered took 16.447 ms in both builds. Counted took 16.016 ms and PyTorch 23.105 ms. Each graph matched its own eager logits, loss and gradients on first replay. Timing excludes capture, copies and SGD.
+
+Across four layer inputs, ordered matches per-stream gates bitwise for currents, spikes, input and weight gradients. On the first training batch, new and prior auto and ordered match bitwise for logits, loss, 62 parameter gradients and 60 BN buffers. Counted keeps the predictions with a gradient relative L2 error of 2.48 × 10⁻⁷. The standard PyTorch path first differs by one spike in `layer1.0.first.cell` at step four, just 5.96 × 10⁻⁸ from threshold. One prediction changes and the relative gradient error reaches 0.286. This starts upstream of the optimized layer. These short runs do not measure convergence.
+
+[Per-seed measurements](docs/research/adaptive-stripes.csv) · [Training steps and gradients](docs/research/sew-updates.csv)
+
+<details>
+<summary>Reproduce P9.27</summary>
+
+Use a trusted full CIFAR-10 SEW-ResNet18 ADD IF checkpoint with four steps. Expose one idle GPU, match the physical NVML index and put a compatible build of `e2d7ef6` in `../prior/`. The extra dense controls need Triton. Single-kernel inference needs Linux and nvcc. Nsight Compute requires counter access. Keep weights and activation caches local.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_real_triple --resume best.pt --data ./data \
+  --batch-size 32 --batch-index 0 --device-index 0 --export case.pt
+python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
+  --baseline ../prior/snngrow_backend*.so --fused-controls \
+  --rounds 19 --pairs 4 --seconds .55 --duty .08 --output forward.json
+python -m tools.check_triple_gradients case.pt --output gradients.json
+python -m tools.benchmark_single_triple --case case.pt --device-index 0 \
+  --rounds 19 --pairs 4 --seconds .55 --duty .08 --output single.json
+python -m tools.benchmark_sew_training --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so --device-index 0 \
+  --steps 5 --pairs 4 --duty .08 --output training.json
+python -m tools.benchmark_sew_graph --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so --device-index 0 \
+  --graph-rounds 24 --duty .08 --output graphs.json
+ncu --clock-control none --cache-control none --profile-from-start no \
+  --metrics smsp__inst_executed.sum,smsp__sass_thread_inst_executed_op_fadd_pred_on.sum,smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct,launch__registers_per_thread \
+  -o triple python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
+  --baseline ../prior/snngrow_backend*.so --profile
+```
+
+</details>
+
+<details>
+<summary>P9.26 · Skipping empty windows in real SEW inputs</summary>
+
+<a id="windows-926"></a>
+
 ### Three-stream convolution on real SEW-ResNet18 spikes
 
 ![Packed and dense forward latency and board energy](docs/research/sew-windows.svg)
@@ -972,6 +1040,8 @@ ncu --clock-control none --cache-control none --profile-from-start no \
   -o triple python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
   --baseline ../prior/snngrow_backend*.so --profile
 ```
+
+</details>
 
 </details>
 
@@ -1818,7 +1888,8 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 
 ## Development log and numerical limits
 
-- **P9.26** · [Skip empty stripes](#transport) and replay real inputs for counter and gradient checks.
+- **P9.27** · [Schedule three packed streams by occupancy](#transport) and measure single-kernel inference and full training steps.
+- **P9.26** · [Skip empty stripes](#windows-926) and replay real inputs for counter and gradient checks.
 - **P12.12** · Recommend policies for the next run with hysteresis and budget checks.
 - **P11.21** · Share output gradients across projection filters and optionally prefetch one CIFAR batch.
 - **P10.24** · Recompute selected neuron trajectories near threshold in FP32.
@@ -1869,7 +1940,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 - **P9.14** · New two- and three-stream tiles matched earlier kernels bitwise across 144 precision and shape cases. The integrated extension passed 12 additional reference comparisons and six small-batch checks.
 - **P9.13** · Completed the six CIFAR training runs and paired inference and backward comparisons above.
 
-On RTX 4090, the source and a separately installed CUDA wheel each passed **2,661 tests** (Python 3.9, PyTorch 2.5.1+cu118, CUDA Toolkit 11.8, cuDNN 9.1, Triton 3.1). Each skipped 20 checks that need multiple GPUs, SM86 or optional SpikingJelly or CuPy packages. The Linux CPU wheel passed 824 and skipped 1,708. Windows CPU checks passed 821 and skipped 1,711. GPU measurements for P9.26 used only RTX 4090. Older charts retain their original hardware and software settings. Run `python -m pytest -q tests` for the suite.
+On RTX 4090, the source and a separately installed CUDA wheel each passed **2,696 tests** (Python 3.9, PyTorch 2.5.1+cu118, CUDA Toolkit 11.8, cuDNN 9.1, Triton 3.1). Each skipped 20 checks that need multiple GPUs, SM86 or optional SpikingJelly or CuPy packages. The Linux CPU wheel passed 855 and skipped 1,712. Windows CPU checks passed 852 and skipped 1,715. GPU measurements for P9.27 used only RTX 4090. Older charts retain their original hardware and software settings. Run `python -m pytest -q tests` for the suite.
 
 <a id="cite"></a>
 

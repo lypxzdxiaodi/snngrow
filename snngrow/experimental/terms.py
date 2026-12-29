@@ -108,6 +108,17 @@ class _Terms(torch.autograd.Function):
         return (dw, None, None, None, None, *(dx if need else None for need in needs))
 
 
+def _auto_ordered(weight, geometry, terms):
+    """Called only for eligible CUDA convolutions. Keep decisions off the host
+    data path. The kernel selects its sparse loop from each warp's ballots.
+    """
+    (batch, channels, h, w), (stride, _, _, _), _ = geometry
+    outputs = weight.size(0)
+    return (terms == 3 and h == w == 32 and weight.size(2) == 3
+            and stride == (2, 2) and batch >= 32 and channels % 32 == 0
+            and outputs % 16 == 0 and batch * outputs >= 8192)
+
+
 def sum_current(terms, conv, mode):
     if mode not in ("auto", "fused", "separate", "counted", "ordered"):
         raise ValueError("add_backend must be auto, fused, counted, ordered or separate")
@@ -135,6 +146,9 @@ def sum_current(terms, conv, mode):
             not eligible or not hasattr(cuda_extension(), "packed_counted_cuda")):
         raise RuntimeError("unsupported counted packed ADD geometry or missing CUDA kernels")
     if eligible:
+        if (mode == "auto" and _auto_ordered(conv.weight, geometry, len(terms))
+                and hasattr(cuda_extension(), "packed_ordered_cuda")):
+            mode = "ordered"
         physical = tuple(x._data for x in terms)
         route = mode if mode in ("counted", "ordered") else True
         # Preserve the exact choice across activation replay, even if the
@@ -154,7 +168,8 @@ def packed_terms_conv2d(terms, conv, *, add_backend="auto"):
     """Convolve an exact additive shortcut. Output is one numeric current.
 
     The terms have equal logical shapes. The supplied PackedConv2d is bias-free.
-    'auto' keeps packed per-term gating for unsupported shapes and CPU.
+    'auto' uses ordered CUDA for large three-stream 32x32 stride-two
+    3x3 kernels. Unsupported shapes and CPU retain per-term gating.
     'ordered' changes the CUDA tile but retains the addition order of 'fused'.
     'counted' requires CUDA for multiple streams. It combines coincident
     bits before the FP32 update, so its rounding can differ from 'fused'.

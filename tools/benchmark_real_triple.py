@@ -91,6 +91,23 @@ def export_case(path, case):
         torch.save(case, dst)
 
 
+def stripe_stats(count):
+    # A CTA advances in chunks of 16 channels. One warp classifies four
+    # adjacent rows of 16 output pixels including every contributing tap.
+    if count.ndim != 4 or count.shape[1] % 16 or count.shape[-2:] != (32, 32):
+        raise ValueError("expected NCHW with full groups of 16 channels and 32x32 inputs")
+    n, c = count.shape[:2]
+    tile = F.max_pool2d(F.max_pool2d(count, 3, 2, 1), (4, 16))
+    tile = tile.reshape(n, c // 16, 16, 4)
+
+    def histogram(mask):
+        live = mask.sum(dim=2)
+        return [int((live == i).sum()) for i in range(17)]
+
+    return dict(live=histogram(tile > 0), overlap=histogram(tile > 1),
+                triples=histogram(tile == 3))
+
+
 def _distribution(counts):
     """Histogram of per-site counts and per-channel window maxima, untimed."""
     def histogram(x):
@@ -157,6 +174,7 @@ def benchmark(case, args, board):
     dense = tuple(PackedSpikes(x, shape).unpack().float() for x in packed)
     combined = dense[0] + dense[1] + dense[2]
     histogram = _distribution(combined)
+    histogram["stripe_channels"] = stripe_stats(combined)
     histogram["rates"] = [v.double().mean().item() for v in dense]
     digest = hashlib.sha256()
     for tensor in (*packed, weight):
@@ -174,6 +192,7 @@ def benchmark(case, args, board):
         old = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(old)
         methods["prior"] = lambda: old.packed_ordered_cuda(*params)
+        methods["prior_auto"] = lambda: old.packed_terms_cuda(*params)
     if args.fused_controls:
         from ._triple_controls import sum_inputs
         for values, is_packed in ((packed, True), (dense, False)):
@@ -204,6 +223,8 @@ def benchmark(case, args, board):
                                rtol=0, atol=0)
     if args.baseline:
         torch.testing.assert_close(ref.view(torch.int32), outputs["prior"].view(torch.int32),
+                                   rtol=0, atol=0)
+        torch.testing.assert_close(ref.view(torch.int32), outputs["prior_auto"].view(torch.int32),
                                    rtol=0, atol=0)
     torch.testing.assert_close(outputs["dense_merge"], outputs["dense"], rtol=0, atol=0)
     if args.fused_controls:

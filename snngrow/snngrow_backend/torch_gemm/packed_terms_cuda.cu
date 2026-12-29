@@ -651,18 +651,24 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
         }
         if constexpr (triple) {
             static_assert(chunk == 16 && lines == 33 && threads == 128);
+            // One ballot bit per input channel, shared by every lane.
+            const unsigned live = (planes | ~tied) & 0xffffu;
+            if (!(planes & 0xffffu)) {
+                // All live inputs are singletons. Visit them in channel
+                // order and omit the second count plane entirely.
+                #pragma unroll 2
+                for (int c = 0; c < chunk; ++c)
+                    if (live & (1u << c))
+                        add_triple_channel<1>(sum, filter, tile, c, y, x);
+                continue;
+            }
             #pragma unroll 2
             for (int c = 0; c < chunk; ++c) {
-                if (tied & (1u << c)) {
-                    // Matching low/high bits encode either zero or three.
-                    // Only inspect the majority vote on a matching stripe.
-                    if (planes & (1u << c))
-                        tied_channel<S>(sum, filter, tile, c, y, x);
-                } else if (planes & (1u << (c + 16)))
+                if (planes & (1u << (c + 16)))
                     add_triple_channel<3>(sum, filter, tile, c, y, x);
                 else if (planes & (1u << c))
                     add_triple_channel<2>(sum, filter, tile, c, y, x);
-                else
+                else if (live & (1u << c))
                     add_triple_channel<1>(sum, filter, tile, c, y, x);
             }
         } else if constexpr (full) {

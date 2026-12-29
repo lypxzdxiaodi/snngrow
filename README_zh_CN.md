@@ -19,7 +19,7 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**本轮进展**　[真实三路卷积](#transport) · [分块与硬件计数](#sew-counters) · [融合与显存](#sew-fusion)
+**本轮进展**　[自适应三路卷积](#transport) · [单内核融合](#one-kernel) · [整网训练](#sew-step)
 
 **训练实测**　[训练图与整卡能耗](#epoch) · [卷积与反向传播](#partial) · [脉冲传输](#transport) · [混合精度梯度](#readout) · [自定义训练图](#custom)
 
@@ -918,6 +918,74 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
 
 <a id="transport"></a>
 
+### 三路位打包卷积的自适应调度
+
+![自动选择前后的卷积延迟和整卡能耗](docs/research/adaptive-stripes-zh.svg)
+
+在 CIFAR-10 SEW-ResNet18 ADD 中，默认 `auto` 对满足条件的大批量 32×32 三路输入、3×3 卷积、步长 2 自动选择 ordered 内核。单层延迟下降 **39.4%**（236.42 → 143.23 µs），整卡能耗下降 **39.5%**（239.05 → 144.73 mJ）。大部分收益来自内核选择。旧版显式 ordered 已达到 144.77 µs 和 141.78 mJ，本轮相对它的延迟改善为 1.1%，两版 ordered 能耗范围有重叠。
+
+分别回放三个检查点（种子 2026–2028）的验证集首批，32 张图像 × 4 步，64 → 128 通道。图中先按种子取中位数，再取三者的中位数。CUDA 事件测量每图 8 次调用的重放时间，不含建图。NVML 另以独立窗口测量整卡能耗，计入间歇。从相同三路位流开始，单次解码并求和再调用 cuDNN 耗时 158.58 µs。预先求和的 cuDNN 耗时 148.74 µs。
+
+每路脉冲仍为 1 bit，重复脉冲按次数逐次加权。每个线程束为 16 个输入通道判断 4×16 输出窗口的占用情况，覆盖含共享边缘在内的 9 行输入。整个通道组没有重叠时，累加只读奇偶位并跳过空通道。否则按各通道出现的最高计数选择循环。稠密和整块相同输入仍保留专用路径。循环展开两个通道，保持浮点累加顺序。每次 CUDA Graph 重放都会在 GPU 内重新判断，无需回传统计量或生成全局计数图。
+
+种子 2026 的 2,048 个通道组中有 522 组没有重叠。Nsight Compute 2022.3 在热缓存下测得，ordered 的线程束指令从 **1.1772 亿降至 1.1721 亿**，短记分板等待比例从 10.27% 降至 8.13%。两版均使用 80 个寄存器，实际执行 509,325,568 次 FP32 加法。旧 auto 执行了 2.2046 亿条线程束指令。显式行预取和逐像素分支均未超过最终方案。
+
+<a id="one-kernel"></a>
+
+#### 单内核推理
+
+![三种卷积电流消费方式的对比](docs/research/single-triple-zh.svg)
+
+一次 CUDA 启动直接读取三路位流，完成卷积和冻结 BN，在寄存器内递推四步 IF 膜电位，最后写出打包脉冲。权重块在共享内存中转置，按 8 个滤波器对齐读取。三种方案输出逐字节相同。单内核仅新增 **0.50 MiB** 即时分配，耗时 153.47 µs。卷积接融合 BN + IF 耗时 147.58 µs，二者能耗范围重叠。单内核是 Linux nvcc 实验，针对 64 → 128 通道、FP32、无外部初始状态的推理，尚未用于训练或默认推理。
+
+<a id="sew-step"></a>
+
+#### 单层收益能否延伸到整网训练？
+
+![整网即时执行的活跃吞吐和能耗范围](docs/research/sew-updates-zh.svg)
+
+**尚未看到稳定的整网提速。** 使用全新 SGD 优化器，auto 的活跃吞吐从 864 变为 863 张/秒。ordered 从 967 降到 823 张/秒，窗口范围有重叠。PyTorch 配合 cuDNN 达到 491 张/秒。每种后端独立测量 4 个窗口，每个窗口从种子 2026 的同一检查点开始，使用预先准备的相同 5 批训练数据。计入前向、交叉熵、反向、更新和同步。能耗计入 8% 目标占空比下的间歇，不含加载、编码和初始化。
+
+用 CUDA Graph 固定输入和权重，单独测量 24 轮。auto 含交叉熵前向从 **4.615 降至 4.514 ms**，反向从 12.249 变为 12.265 ms，总耗时从 **16.868 降至 16.779 ms**，24 轮中有 23 轮用时更短。显式 ordered 两版均为 16.447 ms，counted 为 16.016 ms，PyTorch 为 23.105 ms。各后端首次重放的输出、损失和梯度均与自身即时执行结果一致。计时不含建图、输入拷贝和 SGD。
+
+在四组单层输入中，ordered 的电流、脉冲、输入及权重梯度均与逐路门控参考逐位一致。整网训练首批上，新旧 auto 和 ordered 的分类输出、损失、62 个参数梯度和 60 个 BN 缓冲区逐位一致。counted 预测不变，梯度相对 L2 误差为 2.48 × 10⁻⁷。标准 PyTorch 路径在 `layer1.0.first.cell` 第 4 步首次出现 1 个不同脉冲，距离阈值仅 5.96 × 10⁻⁸。最终 1 个预测变化，梯度相对误差达到 0.286。分歧开始于本次优化层之前。短测不能评价收敛。
+
+[卷积逐种子数据](docs/research/adaptive-stripes.csv) · [整网训练与梯度数据](docs/research/sew-updates.csv)
+
+<details>
+<summary>复现 P9.27</summary>
+
+使用可信的 CIFAR-10 SEW-ResNet18 ADD、IF、4 步完整训练检查点。只暴露一张空闲显卡，设备编号匹配 NVML 物理编号。将上版 `e2d7ef6` 的兼容扩展放在 `../prior/`。两个稠密对照需要 Triton，单内核实验需要 Linux 和 nvcc，Nsight Compute 需要性能计数器权限。检查点及派生缓存仅供本地使用。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_real_triple --resume best.pt --data ./data \
+  --batch-size 32 --batch-index 0 --device-index 0 --export case.pt
+python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
+  --baseline ../prior/snngrow_backend*.so --fused-controls \
+  --rounds 19 --pairs 4 --seconds .55 --duty .08 --output forward.json
+python -m tools.check_triple_gradients case.pt --output gradients.json
+python -m tools.benchmark_single_triple --case case.pt --device-index 0 \
+  --rounds 19 --pairs 4 --seconds .55 --duty .08 --output single.json
+python -m tools.benchmark_sew_training --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so --device-index 0 \
+  --steps 5 --pairs 4 --duty .08 --output training.json
+python -m tools.benchmark_sew_graph --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so --device-index 0 \
+  --graph-rounds 24 --duty .08 --output graphs.json
+ncu --clock-control none --cache-control none --profile-from-start no \
+  --metrics smsp__inst_executed.sum,smsp__sass_thread_inst_executed_op_fadd_pred_on.sum,smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct,launch__registers_per_thread \
+  -o triple python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
+  --baseline ../prior/snngrow_backend*.so --profile
+```
+
+</details>
+
+<details>
+<summary>P9.26 · 真实三路卷积与空窗口跳过</summary>
+
+<a id="windows-926"></a>
+
 ### 真实 SEW-ResNet18 脉冲上的三路卷积
 
 ![位打包与稠密卷积前向延迟和整卡能耗](docs/research/sew-windows-zh.svg)
@@ -972,6 +1040,8 @@ ncu --clock-control none --cache-control none --profile-from-start no \
   -o triple python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
   --baseline ../prior/snngrow_backend*.so --profile
 ```
+
+</details>
 
 </details>
 
@@ -1818,7 +1888,8 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
-- **P9.26** · [三路全零窗口跳过](#transport)、真实发放率回放、硬件计数与局部梯度验证。
+- **P9.27** · [按窗口占用调度三路卷积](#transport)，验证单内核推理和整网训练。
+- **P9.26** · [三路全零窗口跳过](#windows-926)、真实发放率回放、硬件计数与局部梯度验证。
 - **P12.12** · 按独立运行窗口观测在线推荐，增加切换门槛和预算检查。
 - **P11.21** · 复用投影权重梯度，支持单批次异步预取和按后端测量。
 - **P10.24** · 在阈值附近选择性重算完整神经元时序。
@@ -1869,7 +1940,7 @@ with torch.no_grad():
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
 
-在 RTX 4090 上，源码与独立安装的 CUDA wheel 各通过 **2,661 项测试**（Python 3.9、PyTorch 2.5.1+cu118、CUDA Toolkit 11.8、cuDNN 9.1、Triton 3.1）。各跳过 20 项需要多卡、SM86 或可选依赖 SpikingJelly、CuPy 的测试。Linux CPU wheel 通过 824 项、跳过 1,708 项。Windows CPU 通过 821 项、跳过 1,711 项。P9.26 仅使用 RTX 4090 实测，早期图表保留原有软硬件设置。完整测试命令为 `python -m pytest -q tests`。
+在 RTX 4090 上，源码与独立安装的 CUDA wheel 各通过 **2,696 项测试**（Python 3.9、PyTorch 2.5.1+cu118、CUDA Toolkit 11.8、cuDNN 9.1、Triton 3.1）。各跳过 20 项需要多卡、SM86 或可选依赖 SpikingJelly、CuPy 的测试。Linux CPU wheel 通过 855 项、跳过 1,712 项。Windows CPU 通过 852 项、跳过 1,715 项。P9.27 仅使用 RTX 4090 实测，早期图表保留原有软硬件设置。完整测试命令为 `python -m pytest -q tests`。
 
 <a id="cite"></a>
 

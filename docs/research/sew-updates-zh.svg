@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="648" viewBox="0 0 1160 648">
+<title>单层提速尚未稳定反映在整网 SGD 更新中</title><desc>CIFAR-10   /   SEW-ResNet18 ADD   /   32 张图像 × 4 步   /   FP32   /   RTX 4090</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="648.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="616.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">单层提速尚未稳定反映在整网 SGD 更新中</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">CIFAR-10   /   SEW-ResNet18 ADD   /   32 张图像 × 4 步   /   FP32   /   RTX 4090</text>
+<text x="44" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">训练后端</text>
+<text x="330" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">活跃吞吐  ·  张/秒  ↑</text>
+<text x="755" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">整卡能耗  ·  mJ/张  ↓</text>
+<rect x="43.0" y="160.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="202" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">P9.26  auto</text>
+<rect x="325.0" y="193.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="493.7" y="189.0" width="72.6" height="10.0" rx="5" fill="#72899d"/>
+<rect x="500.4" y="180.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="675" y="202" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">864</text>
+<rect x="751.0" y="193.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="857.8" y="189.0" width="36.3" height="10.0" rx="5" fill="#72899d"/>
+<rect x="884.1" y="180.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="1101" y="202" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1066</text>
+<text x="44" y="258" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">P9.27  auto</text>
+<rect x="325.0" y="249.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="487.9" y="245.0" width="74.6" height="10.0" rx="5" fill="#087e74"/>
+<rect x="500.3" y="236.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="675" y="258" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">863</text>
+<rect x="751.0" y="249.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="859.3" y="245.0" width="37.6" height="10.0" rx="5" fill="#087e74"/>
+<rect x="886.4" y="236.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="1101" y="258" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1084</text>
+<text x="44" y="314" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">P9.26  ordered</text>
+<rect x="325.0" y="305.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="481.6" y="301.0" width="91.5" height="10.0" rx="5" fill="#72899d"/>
+<rect x="521.9" y="292.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="675" y="314" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">967</text>
+<rect x="751.0" y="305.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="854.9" y="301.0" width="44.3" height="10.0" rx="5" fill="#72899d"/>
+<rect x="873.4" y="292.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="1101" y="314" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">983</text>
+<text x="44" y="370" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">P9.27  ordered</text>
+<rect x="325.0" y="361.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="463.7" y="357.0" width="41.8" height="10.0" rx="5" fill="#296ba5"/>
+<rect x="491.9" y="348.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="675" y="370" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">823</text>
+<rect x="751.0" y="361.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="883.8" y="357.0" width="33.7" height="10.0" rx="5" fill="#296ba5"/>
+<rect x="889.9" y="348.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="1101" y="370" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1112</text>
+<text x="44" y="426" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">Counted</text>
+<rect x="325.0" y="417.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="472.5" y="413.0" width="20.8" height="10.0" rx="5" fill="#80599b"/>
+<rect x="478.8" y="404.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="675" y="426" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">760</text>
+<rect x="751.0" y="417.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="894.1" y="413.0" width="16.7" height="10.0" rx="5" fill="#80599b"/>
+<rect x="900.2" y="404.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="1101" y="426" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1192</text>
+<text x="44" y="482" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">PyTorch / cuDNN</text>
+<rect x="325.0" y="473.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="416.6" y="469.0" width="36.2" height="10.0" rx="5" fill="#b45821"/>
+<rect x="423.0" y="460.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="675" y="482" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">491</text>
+<rect x="751.0" y="473.0" width="270.0" height="2.0" rx="1" fill="#d5e0ea"/>
+<rect x="940.5" y="469.0" width="63.1" height="10.0" rx="5" fill="#b45821"/>
+<rect x="980.4" y="460.0" width="8.0" height="28.0" rx="3" fill="#12344b"/>
+<text x="1101" y="482" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1815</text>
+<text x="325" y="519" font-size="15" fill="#475f72" font-weight="400" text-anchor="start">0</text>
+<text x="595" y="519" font-size="15" fill="#475f72" font-weight="400" text-anchor="end">1300</text>
+<text x="751" y="519" font-size="15" fill="#475f72" font-weight="400" text-anchor="start">0</text>
+<text x="1021" y="519" font-size="15" fill="#475f72" font-weight="400" text-anchor="end">2100</text>
+<rect x="43.0" y="537.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="572" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">色带表示 4 个配对窗口的最小值到最大值，每个窗口更新 5 次。深色标记和数字为中位数。</text>
+<text x="44" y="608" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">输入批次已准备好。活跃时间不计间歇，NVML 整卡能耗计入间歇。目标占空比 8%，不计数据加载。</text>
+</g></svg>
