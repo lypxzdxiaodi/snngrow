@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 614" width="1100" height="614" role="img" aria-labelledby="title desc">
+<title id="title">投影分支共享输入梯度，减少重复累加</title><desc id="desc">RTX 3090 · SEW-ADD · 三路输入 · T=4 · N=64 · FP32 · 3×3 与 1×1 卷积，步长 2</desc>
+<rect width="1100" height="614" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">投影分支共享输入梯度，减少重复累加</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090 · SEW-ADD · 三路输入 · T=4 · N=64 · FP32 · 3×3 与 1×1 卷积，步长 2</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">空间与通道</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">输入反向（微秒）</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">输出存储（MiB）</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">分配峰值（MiB）</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">32×32 · C=64</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">23.2% 耗时降低</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">逐路累加</text>
+<rect x="267" y="182" width="65.32" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2047</text>
+<rect x="531" y="182" width="179.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">192</text>
+<rect x="803" y="182" width="177.00" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">320</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">共享累加</text>
+<rect x="267" y="222" width="50.16" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1572</text>
+<rect x="531" y="222" width="59.67" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">64</text>
+<rect x="803" y="222" width="106.20" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">192</text>
+<rect x="28" y="264" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="289" font-weight="690" font-size="18" fill="#173148" text-anchor="start">16×16 · C=128</text>
+<text x="1052" y="289" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">12.3% 耗时降低</text>
+<rect x="28" y="305" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="330" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">逐路累加</text>
+<rect x="267" y="316" width="61.90" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1940</text>
+<rect x="531" y="316" width="89.50" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">96</text>
+<rect x="803" y="316" width="88.50" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">160</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">共享累加</text>
+<rect x="267" y="356" width="54.28" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1701</text>
+<rect x="531" y="356" width="29.83" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">32</text>
+<rect x="803" y="356" width="53.10" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">96</text>
+<rect x="28" y="398" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="423" font-weight="690" font-size="18" fill="#173148" text-anchor="start">8×8 · C=256</text>
+<text x="1052" y="423" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">2.1% 耗时降低</text>
+<rect x="28" y="439" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="464" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">逐路累加</text>
+<rect x="267" y="450" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="464" font-weight="630" font-size="18" fill="#173148" text-anchor="end">5359</text>
+<rect x="531" y="450" width="44.75" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="464" font-weight="630" font-size="18" fill="#173148" text-anchor="end">48</text>
+<rect x="803" y="450" width="44.25" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="464" font-weight="630" font-size="18" fill="#173148" text-anchor="end">80</text>
+<rect x="28" y="479" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="504" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">共享累加</text>
+<rect x="267" y="490" width="167.48" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">5249</text>
+<rect x="531" y="490" width="14.92" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">16</text>
+<rect x="803" y="490" width="26.55" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">48</text>
+<text x="35" y="550" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">时间为交替 12 轮 CUDA Graph 的中位数，每轮重放 12 次。三个输入梯度均与原版逐值一致。</text>
+<text x="35" y="575" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">输出按唯一存储计数，峰值为单次反向的额外分配量。只测输入梯度，排除权重梯度和前向。</text>
+</g></svg>

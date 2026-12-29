@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-labelledby="title desc">
+<title id="title">高发放率双路卷积的能耗差距来自哪里？</title><desc id="desc">RTX 3090   /   128 帧   /   80% 发放率   /   64% 同时发放   /   CUDA Graph 限载回放，目标占空比 36%</desc>
+<rect width="1100" height="480" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">高发放率双路卷积的能耗差距来自哪里？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   128 帧   /   80% 发放率   /   64% 同时发放   /   CUDA Graph 限载回放，目标占空比 36%</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">前向</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">活跃时间 · 微秒</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">平均功率 · W</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">每次能耗 · mJ</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">两路独立的单比特输入</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">SNNGrow</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">59b75e4</text>
+<rect x="267" y="182" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">725.6</text>
+<rect x="531" y="182" width="154.60" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">184.3</text>
+<rect x="803" y="182" width="177.00" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">380.7</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">本版</text>
+<rect x="267" y="222" width="165.28" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">701.4</text>
+<rect x="531" y="222" width="155.28" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">185.1</text>
+<rect x="803" y="222" width="168.52" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">362.5</text>
+<rect x="28" y="264" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="289" font-weight="690" font-size="18" fill="#173148" text-anchor="start">两路浮点输入</text>
+<text x="1052" y="289" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">PyTorch / cuDNN</text>
+<rect x="28" y="305" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="330" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">计入相加</text>
+<rect x="267" y="316" width="105.32" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">446.9</text>
+<rect x="531" y="316" width="168.36" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">200.7</text>
+<rect x="803" y="316" width="117.42" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">252.6</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">预先求和</text>
+<rect x="267" y="356" width="77.22" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">327.7</text>
+<rect x="531" y="356" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">213.4</text>
+<rect x="803" y="356" width="91.99" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">197.9</text>
+<text x="35" y="416" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">分列刻度。耗时、平均功率按八轮累计量计算，单次能耗取八轮中位数。</text>
+<text x="35" y="441" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">NVML 整卡读数含限载等待。活跃时间不含限载等待。</text>
+</g></svg>

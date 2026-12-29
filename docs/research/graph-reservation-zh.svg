@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 614" width="1100" height="614" role="img" aria-labelledby="title desc">
+<title id="title">CUDA Graph 私有池实际保留多少显存？</title><desc id="desc">RTX 3090   /   SEW-ResNet18   /   合成输入   /   带动量 SGD   /   统一按分配器快照测量</desc>
+<rect width="1100" height="614" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">CUDA Graph 私有池实际保留多少显存？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   SEW-ResNet18   /   合成输入   /   带动量 SGD   /   统一按分配器快照测量</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">批大小</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">上版 · MiB</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">新版冷捕获 · MiB</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">复用方案 · MiB</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">FP32 · 重算</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">T = 2</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">N = 32</text>
+<rect x="267" y="182" width="72.77" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">172</text>
+<rect x="531" y="182" width="72.77" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">172</text>
+<rect x="803" y="182" width="72.77" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">172</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">N = 64</text>
+<rect x="267" y="222" width="117.62" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">278</text>
+<rect x="531" y="222" width="112.54" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">266</text>
+<rect x="803" y="222" width="112.54" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">266</text>
+<rect x="28" y="264" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="289" font-weight="690" font-size="18" fill="#173148" text-anchor="start">BF16 · 重算</text>
+<text x="1052" y="289" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">T = 2</text>
+<rect x="28" y="305" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="330" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">N = 32</text>
+<rect x="267" y="316" width="72.77" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">172</text>
+<rect x="531" y="316" width="72.77" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">172</text>
+<rect x="803" y="316" width="72.77" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">172</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">N = 64</text>
+<rect x="267" y="356" width="113.38" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">268</text>
+<rect x="531" y="356" width="113.38" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">268</text>
+<rect x="803" y="356" width="113.38" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">268</text>
+<rect x="28" y="398" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="423" font-weight="690" font-size="18" fill="#173148" text-anchor="start">FP32 · 保存电流</text>
+<text x="1052" y="423" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">T = 2</text>
+<rect x="28" y="439" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="464" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">N = 32</text>
+<rect x="267" y="450" width="98.15" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="464" font-weight="630" font-size="18" fill="#173148" text-anchor="end">232</text>
+<rect x="531" y="450" width="98.15" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="464" font-weight="630" font-size="18" fill="#173148" text-anchor="end">232</text>
+<rect x="803" y="450" width="98.15" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="464" font-weight="630" font-size="18" fill="#173148" text-anchor="end">232</text>
+<rect x="28" y="479" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="504" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">N = 64</text>
+<rect x="267" y="490" width="176.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">416</text>
+<rect x="531" y="490" width="176.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">416</text>
+<rect x="803" y="490" width="176.00" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">416</text>
+<text x="35" y="550" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">同一刻度，越少越好。绿色为保留量下降的配置。仅统计当前图私有池。</text>
+<text x="35" y="575" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">每次复用均只需一次捕获。训练、半批 eager、训练三次更新与确定性 eager 一致。</text>
+</g></svg>

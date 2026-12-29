@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 654" width="1100" height="654" role="img" aria-labelledby="title desc">
+<title id="title">SEW-ResNet18 固定更新步数下的训练表现</title><desc id="desc">CIFAR-10   /   RTX 3090   /   每次运行 128 步 SGD   /   T=4，N=64   /   三次独立启动的中位数</desc>
+<rect width="1100" height="654" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">SEW-ResNet18 固定更新步数下的训练表现</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">CIFAR-10   /   RTX 3090   /   每次运行 128 步 SGD   /   T=4，N=64   /   三次独立启动的中位数</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">训练后端</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">活跃训练 · 张/秒</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">训练 · mJ/张</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">保留峰值 · MiB</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">稠密对照</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">相同输入</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="182" width="126.11" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">738</text>
+<rect x="531" y="182" width="171.78" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">626.5</text>
+<rect x="803" y="182" width="154.30" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3290</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="222" width="123.01" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">720</text>
+<rect x="531" y="222" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">652.8</text>
+<rect x="803" y="222" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3774</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="262" width="171.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1000</text>
+<rect x="531" y="262" width="157.55" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">574.6</text>
+<rect x="803" y="262" width="143.23" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3054</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SNNGrow · eager</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">保存激活</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">上版 · 59b75e4</text>
+<rect x="267" y="356" width="167.25" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">978</text>
+<rect x="531" y="356" width="160.87" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">586.7</text>
+<rect x="803" y="356" width="91.92" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1960</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">新版</text>
+<rect x="267" y="396" width="164.39" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">962</text>
+<rect x="531" y="396" width="163.76" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">597.2</text>
+<rect x="803" y="396" width="91.92" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1960</text>
+<rect x="28" y="438" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="463" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SNNGrow · 图含 SGD</text>
+<text x="1052" y="463" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">保存激活</text>
+<rect x="28" y="479" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="504" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">上版 · 59b75e4</text>
+<rect x="267" y="490" width="163.08" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">954</text>
+<rect x="531" y="490" width="158.90" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">579.5</text>
+<rect x="803" y="490" width="55.53" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1184</text>
+<rect x="28" y="519" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="544" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">新版</text>
+<rect x="267" y="530" width="160.49" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">939</text>
+<rect x="531" y="530" width="164.88" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">601.3</text>
+<rect x="803" y="530" width="53.84" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1148</text>
+<text x="35" y="590" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">各列独立刻度。吞吐排除限载等待。整卡能耗含限载等待，不含验证与图初始化。</text>
+<text x="35" y="615" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">保留峰值含 PyTorch 缓存和图池。驱动和 CuPy 自行分配的显存不计入该项。</text>
+</g></svg>

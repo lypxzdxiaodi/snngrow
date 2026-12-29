@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="615" viewBox="0 0 1160 615" role="img" aria-labelledby="title desc">
+<title id="title">When does the online scheduler have enough data?</title><desc id="desc">122aa8f   /   Synchronous loader   /   Four calibration runs per policy   /   Four independent 48-step windows per dataset</desc>
+<g font-family="Segoe UI, Arial, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="1160" height="615" rx="18" fill="#f2f7fa"/>
+<text x="32" y="44" font-size="28" fill="#12344b" font-weight="700" text-anchor="start">When does the online scheduler have enough data?</text>
+<text x="32" y="75" font-size="18" fill="#46647a" font-weight="500" text-anchor="start">122aa8f   /   Synchronous loader   /   Four calibration runs per policy   /   Four independent 48-step windows per dataset</text>
+<rect x="20" y="98" width="1120" height="210" rx="14" fill="#fff"/>
+<text x="41" y="130" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">CIFAR-10    /    Common range   0.93183 – 0.93826 ms</text>
+<text x="270" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Load wait   ·   ms/step</text>
+<text x="814" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Measured</text>
+<text x="948" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Decision</text>
+<text x="43" y="196" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 1</text>
+<rect x="270" y="184" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="651.34" y="181" width="47.25" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="323.77" y="180" width="10" height="18" rx="4" fill="#c26a2c"/>
+<text x="814" y="196" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.88799</text>
+<text x="948" y="196" font-size="17" fill="#c26a2c" font-weight="600" text-anchor="start">Abstain</text>
+<text x="43" y="227" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 2</text>
+<rect x="270" y="215" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="651.34" y="212" width="47.25" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="708.23" y="211" width="10" height="18" rx="4" fill="#c26a2c"/>
+<text x="814" y="227" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.94024</text>
+<text x="948" y="227" font-size="17" fill="#c26a2c" font-weight="600" text-anchor="start">Abstain</text>
+<text x="43" y="258" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 3</text>
+<rect x="270" y="246" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="651.34" y="243" width="47.25" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="541.69" y="242" width="10" height="18" rx="4" fill="#c26a2c"/>
+<text x="814" y="258" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.91761</text>
+<text x="948" y="258" font-size="17" fill="#c26a2c" font-weight="600" text-anchor="start">Abstain</text>
+<text x="43" y="289" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 4</text>
+<rect x="270" y="277" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="651.34" y="274" width="47.25" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="457.92" y="273" width="10" height="18" rx="4" fill="#c26a2c"/>
+<text x="814" y="289" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.90622</text>
+<text x="948" y="289" font-size="17" fill="#c26a2c" font-weight="600" text-anchor="start">Abstain</text>
+<rect x="20" y="319" width="1120" height="210" rx="14" fill="#fff"/>
+<text x="41" y="351" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">CIFAR-100    /    Common range   0.70295 – 0.71528 ms</text>
+<text x="270" y="385" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Load wait   ·   ms/step</text>
+<text x="814" y="385" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Measured</text>
+<text x="948" y="385" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Decision</text>
+<text x="43" y="417" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 1</text>
+<rect x="270" y="405" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="356.67" y="402" width="309.64" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="403.06" y="401" width="10" height="18" rx="4" fill="#c26a2c"/>
+<text x="814" y="417" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.70500</text>
+<text x="948" y="417" font-size="17" fill="#c26a2c" font-weight="600" text-anchor="start">Abstain</text>
+<text x="43" y="448" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 2</text>
+<rect x="270" y="436" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="356.67" y="433" width="309.64" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="378.18" y="432" width="10" height="18" rx="4" fill="#c26a2c"/>
+<text x="814" y="448" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.70401</text>
+<text x="948" y="448" font-size="17" fill="#c26a2c" font-weight="600" text-anchor="start">Abstain</text>
+<text x="43" y="479" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 3</text>
+<rect x="270" y="467" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="356.67" y="464" width="309.64" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="481.83" y="463" width="10" height="18" rx="4" fill="#087e74"/>
+<text x="814" y="479" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.70813</text>
+<text x="948" y="479" font-size="17" fill="#087e74" font-weight="600" text-anchor="start">Keep saved</text>
+<text x="43" y="510" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Window 4</text>
+<rect x="270" y="498" width="515" height="9" rx="3" fill="#e3ecf2"/>
+<rect x="356.67" y="495" width="309.64" height="15" rx="3" fill="#a1cfdf"/>
+<rect x="512.01" y="494" width="10" height="18" rx="4" fill="#087e74"/>
+<text x="814" y="510" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.70933</text>
+<text x="948" y="510" font-size="17" fill="#087e74" font-weight="600" text-anchor="start">Keep saved</text>
+<text x="32" y="566" font-size="17" fill="#46647a" font-weight="500" text-anchor="start">Blue bands show common support. Each method also needs observations bracketing the target inside the local window.</text>
+<text x="32" y="594" font-size="17" fill="#46647a" font-weight="500" text-anchor="start">The two supported windows switch to graph + SGD under a 900 MiB validation cap, then replay with a 1,500 MiB setup cap.</text>
+</g>
+</svg>

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="545" viewBox="0 0 1160 545">
+<title>训练与推理中的跨层融合</title><desc>RTX 4090   /   4 × 32 帧   /   19 轮事件计时   /   4 个限载板卡能耗窗口</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="545.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="513.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">训练与推理中的跨层融合</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">RTX 4090   /   4 × 32 帧   /   19 轮事件计时   /   4 个限载板卡能耗窗口</text>
+<text x="48" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">执行路径</text>
+<text x="308" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">耗时 µs</text>
+<text x="582" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">额外峰值 MiB</text>
+<text x="863" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">板卡能耗 mJ/次</text>
+<rect x="43.0" y="160.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="48" y="199" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">训练    /    IF + BN 反向    ·    128 × 16 × 16</text>
+<text x="48" y="348" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">推理    /    三路卷积 + 冻结 BN + IF    ·    64 × 32 × 32 → 128 × 16 × 16</text>
+<text x="48" y="241" font-size="20" fill="#12344b" font-weight="500" text-anchor="start">分开执行</text>
+<rect x="308.0" y="225.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="308.0" y="225.0" width="83.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="543" y="241" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">92.03</text>
+<rect x="582.0" y="225.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="582.0" y="225.0" width="145.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="817" y="241" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">32.00</text>
+<rect x="863.0" y="225.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="863.0" y="225.0" width="76.7" height="18.0" rx="4" fill="#72899d"/>
+<text x="1098" y="241" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">84.09</text>
+<text x="48" y="283" font-size="20" fill="#12344b" font-weight="500" text-anchor="start">融合为两个内核</text>
+<rect x="308.0" y="267.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="308.0" y="267.0" width="71.0" height="18.0" rx="4" fill="#087e74"/>
+<text x="543" y="283" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">77.82</text>
+<rect x="582.0" y="267.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="582.0" y="267.0" width="73.1" height="18.0" rx="4" fill="#087e74"/>
+<text x="817" y="283" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">16.03</text>
+<rect x="863.0" y="267.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="863.0" y="267.0" width="54.9" height="18.0" rx="4" fill="#087e74"/>
+<text x="1098" y="283" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">60.20</text>
+<text x="48" y="392" font-size="20" fill="#12344b" font-weight="500" text-anchor="start">分开执行</text>
+<rect x="308.0" y="376.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="308.0" y="376.0" width="149.3" height="18.0" rx="4" fill="#72899d"/>
+<text x="543" y="392" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">163.71</text>
+<rect x="582.0" y="376.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="582.0" y="376.0" width="145.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="817" y="392" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">32.00</text>
+<rect x="863.0" y="376.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="863.0" y="376.0" width="148.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="1098" y="392" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">163.27</text>
+<text x="48" y="434" font-size="20" fill="#12344b" font-weight="500" text-anchor="start">融合 BN + IF</text>
+<rect x="308.0" y="418.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="308.0" y="418.0" width="135.5" height="18.0" rx="4" fill="#296ba5"/>
+<text x="543" y="434" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">148.61</text>
+<rect x="582.0" y="418.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="582.0" y="418.0" width="75.2" height="18.0" rx="4" fill="#296ba5"/>
+<text x="817" y="434" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">16.50</text>
+<rect x="863.0" y="418.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="863.0" y="418.0" width="132.2" height="18.0" rx="4" fill="#296ba5"/>
+<text x="1098" y="434" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">144.94</text>
+<text x="48" y="476" font-size="20" fill="#12344b" font-weight="500" text-anchor="start">单内核</text>
+<rect x="308.0" y="460.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="308.0" y="460.0" width="136.1" height="18.0" rx="4" fill="#087e74"/>
+<text x="543" y="476" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">149.25</text>
+<rect x="582.0" y="460.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="582.0" y="460.0" width="2.3" height="18.0" rx="4" fill="#087e74"/>
+<text x="817" y="476" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">0.50</text>
+<rect x="863.0" y="460.0" width="155.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="863.0" y="460.0" width="134.6" height="18.0" rx="4" fill="#087e74"/>
+<text x="1098" y="476" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">147.59</text>
+<rect x="43.0" y="307.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="48" y="515" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">额外分配不含已准备输入和图内存池。板卡能耗包含散热等待。</text>
+</g></svg>

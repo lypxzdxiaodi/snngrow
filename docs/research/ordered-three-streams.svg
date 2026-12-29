@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="664" viewBox="0 0 1160 664" role="img" aria-labelledby="title desc">
+<title id="title">Independent streams  /  Faster three-way forward, no energy saving</title><desc id="desc">RTX 3090   /   128 frames   /   32×32   /   80% firing per stream   /   Six rounds   /   Whiskers span the measured energy range</desc>
+<g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif">
+<rect x="0" y="0" width="1160" height="664" fill="#f3f7fa" rx="18"/>
+<text x="32" y="44" font-size="28" fill="#16344b" font-weight="700" text-anchor="start">Independent streams  /  Faster three-way forward, no energy saving</text>
+<text x="32" y="75" font-size="18" fill="#506982" font-weight="500" text-anchor="start">RTX 3090   /   128 frames   /   32×32   /   80% firing per stream   /   Six rounds   /   Whiskers span the measured energy range</text>
+<rect x="22" y="96" width="1116" height="242" fill="#fff" rx="12"/>
+<text x="42" y="131" font-size="19" fill="#16344b" font-weight="700" text-anchor="start">Two streams · stride 1    /    64 → 64</text>
+<text x="368" y="166" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Active time  ·  µs/call</text>
+<text x="764" y="166" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Board energy  ·  mJ/call</text>
+<text x="44" y="205" font-size="17" fill="#16344b" font-weight="550" text-anchor="start">Ordered · 4ae0c7c</text>
+<rect x="368" y="190" width="264.5" height="17" fill="#8497ad" rx="4"/>
+<text x="698" y="205" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">703.5</text>
+<rect x="764" y="190" width="257.7" height="17" fill="#8497ad" rx="4"/>
+<text x="1094" y="205" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">367.1</text>
+<rect x="1019.7" y="198" width="5.7" height="1.8" fill="#16344b" rx="0"/>
+<rect x="1019.7" y="194" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="1025.4" y="194" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="44" y="242" font-size="17" fill="#007966" font-weight="700" text-anchor="start">Ordered · current</text>
+<rect x="368" y="227" width="264.4" height="17" fill="#007966" rx="4"/>
+<text x="698" y="242" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">703.3</text>
+<rect x="764" y="227" width="256.2" height="17" fill="#007966" rx="4"/>
+<text x="1094" y="242" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">364.9</text>
+<rect x="1015.5" y="235" width="7.5" height="1.8" fill="#16344b" rx="0"/>
+<rect x="1015.5" y="231" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="1023" y="231" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="44" y="279" font-size="17" fill="#16344b" font-weight="550" text-anchor="start">Add then cuDNN</text>
+<rect x="368" y="264" width="168.2" height="17" fill="#2161ad" rx="4"/>
+<text x="698" y="279" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">447.4</text>
+<rect x="764" y="264" width="176.5" height="17" fill="#2161ad" rx="4"/>
+<text x="1094" y="279" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">251.4</text>
+<rect x="939" y="272" width="28.4" height="1.8" fill="#16344b" rx="0"/>
+<rect x="939" y="268" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="967.3" y="268" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="44" y="316" font-size="17" fill="#16344b" font-weight="550" text-anchor="start">Pre-summed cuDNN</text>
+<rect x="368" y="301" width="123.3" height="17" fill="#45658a" rx="4"/>
+<text x="698" y="316" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">327.8</text>
+<rect x="764" y="301" width="135.3" height="17" fill="#45658a" rx="4"/>
+<text x="1094" y="316" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">192.8</text>
+<rect x="898.5" y="309" width="24" height="1.8" fill="#16344b" rx="0"/>
+<rect x="898.5" y="305" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="922.5" y="305" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="22" y="353" width="1116" height="242" fill="#fff" rx="12"/>
+<text x="42" y="388" font-size="19" fill="#16344b" font-weight="700" text-anchor="start">Three streams · stride 2    /    64 → 128</text>
+<text x="368" y="423" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Active time  ·  µs/call</text>
+<text x="764" y="423" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Board energy  ·  mJ/call</text>
+<text x="44" y="462" font-size="17" fill="#16344b" font-weight="550" text-anchor="start">Ordered · 4ae0c7c</text>
+<rect x="368" y="447" width="205.4" height="17" fill="#8497ad" rx="4"/>
+<text x="698" y="462" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">546.4</text>
+<rect x="764" y="447" width="193.5" height="17" fill="#8497ad" rx="4"/>
+<text x="1094" y="462" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">275.6</text>
+<rect x="955.6" y="455" width="44.9" height="1.8" fill="#16344b" rx="0"/>
+<rect x="955.6" y="451" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="1000.5" y="451" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="44" y="499" font-size="17" fill="#007966" font-weight="700" text-anchor="start">Ordered · current</text>
+<rect x="368" y="484" width="201.3" height="17" fill="#007966" rx="4"/>
+<text x="698" y="499" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">535.5</text>
+<rect x="764" y="484" width="201.4" height="17" fill="#007966" rx="4"/>
+<text x="1094" y="499" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">286.9</text>
+<rect x="959" y="492" width="33.4" height="1.8" fill="#16344b" rx="0"/>
+<rect x="959" y="488" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="992.4" y="488" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="44" y="536" font-size="17" fill="#16344b" font-weight="550" text-anchor="start">Add then cuDNN</text>
+<rect x="368" y="521" width="204.1" height="17" fill="#2161ad" rx="4"/>
+<text x="698" y="536" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">542.7</text>
+<rect x="764" y="521" width="188.5" height="17" fill="#2161ad" rx="4"/>
+<text x="1094" y="536" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">268.5</text>
+<rect x="947.3" y="529" width="32.4" height="1.8" fill="#16344b" rx="0"/>
+<rect x="947.3" y="525" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="979.7" y="525" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="44" y="573" font-size="17" fill="#16344b" font-weight="550" text-anchor="start">Pre-summed cuDNN</text>
+<rect x="368" y="558" width="112.7" height="17" fill="#45658a" rx="4"/>
+<text x="698" y="573" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">299.7</text>
+<rect x="764" y="558" width="112.8" height="17" fill="#45658a" rx="4"/>
+<text x="1094" y="573" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">160.7</text>
+<rect x="873.8" y="566" width="19.2" height="1.8" fill="#16344b" rx="0"/>
+<rect x="873.8" y="562" width="1.6" height="10" fill="#16344b" rx="0"/>
+<rect x="893" y="562" width="1.6" height="10" fill="#16344b" rx="0"/>
+<text x="35" y="639" font-size="17" fill="#506982" font-weight="500" text-anchor="start">Each spike gates one ordered FP32 addition. Energy includes 36% duty pacing, with no idle subtraction.</text>
+</g>
+</svg>

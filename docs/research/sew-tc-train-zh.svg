@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="617" viewBox="0 0 1160 617">
+<title>CIFAR-10 位打包 Tensor Core 训练</title><desc>RTX 4060 Laptop   /   SEW-ResNet18 ADD   /   批量 32   /   IF 时间步 4   /   三个检查点</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="617.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="585.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">CIFAR-10 位打包 Tensor Core 训练</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">RTX 4060 Laptop   /   SEW-ResNet18 ADD   /   批量 32   /   IF 时间步 4   /   三个检查点</text>
+<text x="45" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">训练路径</text>
+<text x="304" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">张/秒  ↑</text>
+<text x="581" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">整卡 mJ/张  ↓</text>
+<text x="855" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">图捕获峰值增量 MiB  ↓</text>
+<text x="45" y="193" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">FP16</text>
+<text x="125" y="193" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">位打包门控</text>
+<rect x="304.0" y="178.0" width="178.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="304.0" y="178.0" width="100.9" height="16.0" rx="4" fill="#72899d"/>
+<text x="551" y="193" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">386</text>
+<rect x="581.0" y="178.0" width="170.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="581.0" y="178.0" width="152.7" height="16.0" rx="4" fill="#72899d"/>
+<text x="820" y="193" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">269.5</text>
+<rect x="855.0" y="178.0" width="175.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="855.0" y="178.0" width="157.6" height="16.0" rx="4" fill="#72899d"/>
+<text x="1099" y="193" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">756.3</text>
+<text x="45" y="239" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">FP16</text>
+<text x="125" y="239" font-size="18" fill="#12344b" font-weight="700" text-anchor="start">位打包 MMA</text>
+<rect x="304.0" y="224.0" width="178.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="304.0" y="224.0" width="136.2" height="16.0" rx="4" fill="#087e74"/>
+<text x="551" y="239" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">520</text>
+<rect x="581.0" y="224.0" width="170.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="581.0" y="224.0" width="128.7" height="16.0" rx="4" fill="#087e74"/>
+<text x="820" y="239" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">227.1</text>
+<rect x="855.0" y="224.0" width="175.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="855.0" y="224.0" width="156.2" height="16.0" rx="4" fill="#087e74"/>
+<text x="1099" y="239" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">749.6</text>
+<text x="45" y="285" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">FP16</text>
+<text x="125" y="285" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">PyTorch AMP</text>
+<rect x="304.0" y="270.0" width="178.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="304.0" y="270.0" width="167.6" height="16.0" rx="4" fill="#296ba5"/>
+<text x="551" y="285" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">640</text>
+<rect x="581.0" y="270.0" width="170.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="581.0" y="270.0" width="107.5" height="16.0" rx="4" fill="#296ba5"/>
+<text x="820" y="285" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">189.7</text>
+<rect x="855.0" y="270.0" width="175.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="855.0" y="270.0" width="167.1" height="16.0" rx="4" fill="#296ba5"/>
+<text x="1099" y="285" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">802.3</text>
+<text x="45" y="352" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">BF16</text>
+<text x="125" y="352" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">位打包门控</text>
+<rect x="304.0" y="337.0" width="178.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="304.0" y="337.0" width="102.3" height="16.0" rx="4" fill="#72899d"/>
+<text x="551" y="352" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">391</text>
+<rect x="581.0" y="337.0" width="170.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="581.0" y="337.0" width="154.1" height="16.0" rx="4" fill="#72899d"/>
+<text x="820" y="352" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">271.9</text>
+<rect x="855.0" y="337.0" width="175.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="855.0" y="337.0" width="157.6" height="16.0" rx="4" fill="#72899d"/>
+<text x="1099" y="352" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">756.3</text>
+<text x="45" y="398" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">BF16</text>
+<text x="125" y="398" font-size="18" fill="#12344b" font-weight="700" text-anchor="start">位打包 MMA</text>
+<rect x="304.0" y="383.0" width="178.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="304.0" y="383.0" width="137.1" height="16.0" rx="4" fill="#087e74"/>
+<text x="551" y="398" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">524</text>
+<rect x="581.0" y="383.0" width="170.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="581.0" y="383.0" width="137.0" height="16.0" rx="4" fill="#087e74"/>
+<text x="820" y="398" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">241.8</text>
+<rect x="855.0" y="383.0" width="175.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="855.0" y="383.0" width="156.2" height="16.0" rx="4" fill="#087e74"/>
+<text x="1099" y="398" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">749.6</text>
+<text x="45" y="444" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">BF16</text>
+<text x="125" y="444" font-size="18" fill="#12344b" font-weight="500" text-anchor="start">PyTorch AMP</text>
+<rect x="304.0" y="429.0" width="178.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="304.0" y="429.0" width="165.3" height="16.0" rx="4" fill="#296ba5"/>
+<text x="551" y="444" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">632</text>
+<rect x="581.0" y="429.0" width="170.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="581.0" y="429.0" width="107.5" height="16.0" rx="4" fill="#296ba5"/>
+<text x="820" y="444" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">189.6</text>
+<rect x="855.0" y="429.0" width="175.0" height="16.0" rx="4" fill="#eaf0f4"/>
+<rect x="855.0" y="429.0" width="167.1" height="16.0" rx="4" fill="#296ba5"/>
+<text x="1099" y="444" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">801.9</text>
+<rect x="44.0" y="314.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<rect x="44.0" y="478.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="46" y="518" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">相比位打包门控，MMA 路径的 FP16 训练吞吐提高 35%，BF16 提高 34%。</text>
+<text x="46" y="551" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">每条路径、每种精度取九个窗口的中位数。每个窗口从对应检查点重新开始，连续执行八次 SGD。</text>
+<text x="46" y="581" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">整卡能耗含桌面活动和额外 0.5 秒计量。图捕获显存取分配峰值增量。</text>
+</g></svg>

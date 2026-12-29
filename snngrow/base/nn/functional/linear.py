@@ -1,4 +1,4 @@
-# Copyright 2024 Utarn Technology Co., Ltd.
+# Copyright 2024 Beijing Institute of Technology AETAS Lab. and Utarn Technology Co., Ltd. All rights reserved. 
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,70 +12,68 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from math import prod
 from typing import Optional
+
 import torch
 from torch.autograd import Function
-from torch.cuda.amp import custom_bwd, custom_fwd
+from torch.autograd.function import once_differentiable
 
 from snngrow.base import SpikeTensor
-import snngrow_backend
 
 
 class LinearFunction(Function):
-    """
-    Custom Linear function.
-
-    This function performs a linear operation on the SpikeTensor using the provided weight tensor.
-    It supports both forward and backward computations.
-
-    Args:
-        inputs (SpikeTensor): The input tensor.
-        weight (torch.Tensor): The weight tensor.
-
-    Returns:
-        torch.Tensor: The output tensor.
-
-    Raises:
-        ValueError: If the input dim is not 3 or 4.
-        NotImplementedError: If the device type is not supported.
-    """
+    """First-order autograd for the byte-bool CUTLASS linear layer."""
 
     @staticmethod
-    @custom_fwd
     def forward(
         ctx,
         inputs: SpikeTensor,
         weight: torch.Tensor,
         bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-
-        # Convert the Tensor to a Variable and save it to ctx
-        ctx.for_backwards = (inputs, weight, bias)
-        output = snngrow_backend.spike_gemm_cuda(inputs.elem, weight.t().contiguous())
+        if not isinstance(inputs, SpikeTensor):
+            raise TypeError("inputs must be a SpikeTensor")
+        if not isinstance(weight, torch.Tensor) or weight.dtype != torch.float32:
+            raise TypeError("weight must be a float32 tensor")
+        if (weight.layout != torch.strided or weight.ndim != 2 or
+                not inputs.ndim or inputs.shape[-1] != weight.shape[1]):
+            raise ValueError("expected inputs [..., in_features] and weight [out_features, in_features]")
         if bias is not None:
-            output += bias
+            if (not isinstance(bias, torch.Tensor) or bias.layout != torch.strided or
+                    bias.shape != (weight.shape[0],) or bias.dtype != weight.dtype or
+                    bias.device != weight.device):
+                raise ValueError("bias must have shape [out_features] and match weight dtype and device")
+        if not weight.is_cuda or inputs.device != weight.device:
+            raise ValueError("inputs and weight must be on the same CUDA device")
 
+        # A CPU-only installation can still import snngrow.base.nn and use
+        # ordinary (spike_in=False) modules without loading the CUDA extension.
+        import snngrow_backend
+
+        ctx.save_for_backward(inputs.elem, weight)
+        output = snngrow_backend.spike_gemm_cuda(inputs.elem, weight.t())
+        if bias is not None:
+            output.add_(bias)
         return output
 
-
     @staticmethod
-    @custom_bwd
+    @once_differentiable
     def backward(ctx, grad_output: torch.Tensor):
-
-        # grad output is the gradient value calculated from the previous level of backpropagation
-        inputs, weight, bias = ctx.for_backwards
+        spikes, weight = ctx.saved_tensors
+        rows = prod(spikes.shape[:-1])
+        grad = grad_output.reshape(rows, weight.shape[0])
         grad_input = grad_weight = grad_bias = None
-        # represents the gradient of the input, weights, and bias
-        # Determine whether the corresponding variables need to reverse derivative to calculate the gradient
         if ctx.needs_input_grad[0]:
-            # Derivative of composition, chain rule
-            grad_input = grad_output @ weight 
+            with torch.autocast("cuda", enabled=False):
+                grad_input = (grad @ weight).reshape(spikes.shape)
         if ctx.needs_input_grad[1]:
-            # dense * spike, derivative of composition, chain rule
-            grad_weight = snngrow_backend.spike_gemm_cuda(grad_output.t().contiguous(), inputs.elem)
-        if bias is not None and ctx.needs_input_grad[2]:
-            grad_bias = grad_output.sum(0).squeeze(0)
- 
+            import snngrow_backend
+
+            grad_weight = snngrow_backend.spike_gemm_cuda(
+                grad.t(), spikes.reshape(rows, weight.shape[1]))
+        if len(ctx.needs_input_grad) == 3 and ctx.needs_input_grad[2]:
+            grad_bias = grad.sum(0)
         return grad_input, grad_weight, grad_bias
 
 
@@ -84,20 +82,5 @@ def linear(
     weight: torch.Tensor,
     bias: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
-    """
-    linear operation.
-
-    Args:
-        inputs (SpikeTensor): Input tensor.
-        weight (torch.Tensor): Linear weights.
-        bias (Optional[torch.Tensor], optional): Bias tensor. Defaults to None.
-
-    Returns:
-        torch.Tensor: Output tensor after linear operation, it is the dense tensor.
-    """
-    output = LinearFunction.apply(
-            inputs,
-            weight,
-            bias,
-        )
-    return output
+    """Map CUDA SpikeTensor [..., K] and float32 weights [N, K] to [..., N]."""
+    return LinearFunction.apply(inputs, weight, bias)

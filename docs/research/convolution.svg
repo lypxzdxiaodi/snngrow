@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 514" width="1100" height="514" role="img" aria-labelledby="title desc">
+<title id="title">Ordered convolution   /   80% firing rate</title><desc id="desc">RTX 4090   ·   32 × 32   ·   FP32   ·   T × batch = N   ·   Median GPU time, lower is better</desc>
+<rect width="1100" height="514" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif" fill="#132d44">
+<text x="32" y="44" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Ordered convolution   /   80% firing rate</text>
+<text x="32" y="74" font-weight="440" font-size="17" fill="#49627a" text-anchor="start">RTX 4090   ·   32 × 32   ·   FP32   ·   T × batch = N   ·   Median GPU time, lower is better</text>
+<rect x="35" y="97" width="20" height="14" rx="3" fill="#99aabe"/>
+<text x="64" y="111" font-weight="620" font-size="16" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="197" y="97" width="20" height="14" rx="3" fill="#00806e"/>
+<text x="226" y="111" font-weight="620" font-size="16" fill="#173148" text-anchor="start">P9.14</text>
+<rect x="359" y="97" width="20" height="14" rx="3" fill="#426489"/>
+<text x="388" y="111" font-weight="620" font-size="16" fill="#173148" text-anchor="start">cuDNN</text>
+<text x="1060" y="111" font-weight="610" font-size="17" fill="#385a77" text-anchor="end">μs / forward</text>
+<rect x="23" y="134" width="518" height="166" rx="11" fill="#fff"/>
+<text x="42" y="164" font-weight="710" font-size="18" fill="#173148" text-anchor="start">2 streams   ·   stride 1   ·   N = 16</text>
+<text x="42" y="190" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="123" y="176" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="176" width="87.61" height="17" rx="4" fill="#99aabe"/>
+<text x="513" y="191" font-weight="645" font-size="17" fill="#173148" text-anchor="end">57.45</text>
+<text x="42" y="225" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.14</text>
+<rect x="123" y="211" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="211" width="74.28" height="17" rx="4" fill="#00806e"/>
+<text x="513" y="226" font-weight="645" font-size="17" fill="#173148" text-anchor="end">48.71</text>
+<text x="42" y="260" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="123" y="246" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="246" width="49.32" height="17" rx="4" fill="#426489"/>
+<text x="513" y="261" font-weight="645" font-size="17" fill="#173148" text-anchor="end">32.34</text>
+<rect x="559" y="134" width="518" height="166" rx="11" fill="#fff"/>
+<text x="578" y="164" font-weight="710" font-size="18" fill="#173148" text-anchor="start">3 streams   ·   stride 2   ·   N = 16</text>
+<text x="578" y="190" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="659" y="176" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="176" width="304" height="17" rx="4" fill="#99aabe"/>
+<text x="1049" y="191" font-weight="645" font-size="17" fill="#173148" text-anchor="end">199.34</text>
+<text x="578" y="225" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.14</text>
+<rect x="659" y="211" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="211" width="64.14" height="17" rx="4" fill="#00806e"/>
+<text x="1049" y="226" font-weight="645" font-size="17" fill="#173148" text-anchor="end">42.06</text>
+<text x="578" y="260" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="659" y="246" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="246" width="85.89" height="17" rx="4" fill="#426489"/>
+<text x="1049" y="261" font-weight="645" font-size="17" fill="#173148" text-anchor="end">56.32</text>
+<rect x="23" y="312" width="518" height="166" rx="11" fill="#fff"/>
+<text x="42" y="342" font-weight="710" font-size="18" fill="#173148" text-anchor="start">2 streams   ·   stride 1   ·   N = 128</text>
+<text x="42" y="368" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="123" y="354" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="354" width="304" height="17" rx="4" fill="#99aabe"/>
+<text x="513" y="369" font-weight="645" font-size="17" fill="#173148" text-anchor="end">343.38</text>
+<text x="42" y="403" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.14</text>
+<rect x="123" y="389" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="389" width="303.78" height="17" rx="4" fill="#00806e"/>
+<text x="513" y="404" font-weight="645" font-size="17" fill="#173148" text-anchor="end">343.13</text>
+<text x="42" y="438" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="123" y="424" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="123" y="424" width="149.28" height="17" rx="4" fill="#426489"/>
+<text x="513" y="439" font-weight="645" font-size="17" fill="#173148" text-anchor="end">168.62</text>
+<rect x="559" y="312" width="518" height="166" rx="11" fill="#fff"/>
+<text x="578" y="342" font-weight="710" font-size="18" fill="#173148" text-anchor="start">3 streams   ·   stride 2   ·   N = 128</text>
+<text x="578" y="368" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="659" y="354" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="354" width="262.87" height="17" rx="4" fill="#99aabe"/>
+<text x="1049" y="369" font-weight="645" font-size="17" fill="#173148" text-anchor="end">296.92</text>
+<text x="578" y="403" font-weight="540" font-size="15" fill="#173148" text-anchor="start">P9.14</text>
+<rect x="659" y="389" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="389" width="250.21" height="17" rx="4" fill="#00806e"/>
+<text x="1049" y="404" font-weight="645" font-size="17" fill="#173148" text-anchor="end">282.62</text>
+<text x="578" y="438" font-weight="540" font-size="15" fill="#173148" text-anchor="start">cuDNN</text>
+<rect x="659" y="424" width="304" height="17" rx="4" fill="#e9eff5"/>
+<rect x="659" y="424" width="117.95" height="17" rx="4" fill="#426489"/>
+<text x="1049" y="439" font-weight="645" font-size="17" fill="#173148" text-anchor="end">133.23</text>
+<text x="32" y="505" font-weight="450" font-size="15" fill="#587085" text-anchor="start">Scales match within each row. The dense baseline receives the pre-summed input.</text>
+</g></svg>

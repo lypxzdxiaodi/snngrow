@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" role="img" aria-labelledby="title desc">
+<title id="title">Backpropagation reads the pooled gradient in place</title><desc id="desc">RTX 3090 · T=4 · N=64 · FP32 neuron backward · medians over 16 alternating CUDA Graph rounds</desc>
+<rect width="1100" height="640" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Backpropagation reads the pooled gradient in place</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090 · T=4 · N=64 · FP32 neuron backward · medians over 16 alternating CUDA Graph rounds</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Map and channels</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Copy first (µs)</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Read in place (µs)</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Allocation saved (MiB)</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">IF</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Gradients match the explicit copy</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">4×4 · C=512</text>
+<rect x="267" y="182" width="19.64" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">46.1</text>
+<rect x="531" y="182" width="18.51" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">27.0</text>
+<rect x="803" y="182" width="22.13" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">8</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8×8 · C=256</text>
+<rect x="267" y="222" width="36.19" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">85.0</text>
+<rect x="531" y="222" width="33.89" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">49.4</text>
+<rect x="803" y="222" width="44.25" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">16</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">16×16 · C=128</text>
+<rect x="267" y="262" width="70.31" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">165.1</text>
+<rect x="531" y="262" width="64.20" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">93.6</text>
+<rect x="803" y="262" width="88.50" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">32</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">32×32 · C=64</text>
+<rect x="267" y="302" width="138.13" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">324.4</text>
+<rect x="531" y="302" width="125.43" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">182.9</text>
+<rect x="803" y="302" width="177.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">64</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">PLIF</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Gradients match the explicit copy</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">4×4 · C=512</text>
+<rect x="267" y="396" width="24.24" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">56.9</text>
+<rect x="531" y="396" width="26.13" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">38.1</text>
+<rect x="803" y="396" width="22.13" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">8</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8×8 · C=256</text>
+<rect x="267" y="436" width="44.79" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">105.2</text>
+<rect x="531" y="436" width="47.30" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">69.0</text>
+<rect x="803" y="436" width="44.25" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">16</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">16×16 · C=128</text>
+<rect x="267" y="476" width="86.79" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">203.8</text>
+<rect x="531" y="476" width="90.85" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">132.5</text>
+<rect x="803" y="476" width="88.50" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">32</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">32×32 · C=64</text>
+<rect x="267" y="516" width="171.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">401.6</text>
+<rect x="531" y="516" width="179.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">261.0</text>
+<rect x="803" y="516" width="177.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">64</text>
+<text x="35" y="576" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">The average pool returns one gradient per time step, example and channel. Each round has 20 replays.</text>
+<text x="35" y="601" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Savings compare peak allocations for one backward call. Graph residency is measured separately.</text>
+</g></svg>

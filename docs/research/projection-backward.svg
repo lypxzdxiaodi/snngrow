@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="542" viewBox="0 0 1160 542" role="img" aria-labelledby="title desc">
+<title id="title">Filter gradients on the stride-two shortcut</title><desc id="desc">RTX 3090   /   1×1 projection   /   128 frames   /   FP32   /   11 paired CUDA event rounds   /   Lower is better</desc>
+<g font-family="Segoe UI, Arial, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="1160" height="542" rx="18" fill="#f2f7fa"/>
+<text x="32" y="44" font-size="28" fill="#12344b" font-weight="700" text-anchor="start">Filter gradients on the stride-two shortcut</text>
+<text x="32" y="75" font-size="18" fill="#46647a" font-weight="500" text-anchor="start">RTX 3090   /   1×1 projection   /   128 frames   /   FP32   /   11 paired CUDA event rounds   /   Lower is better</text>
+<rect x="20" y="98" width="1120" height="185" rx="14" fill="#fff"/>
+<text x="41" y="130" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">10% firing</text>
+<text x="251" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">122aa8f  ·  µs</text>
+<text x="605" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">P11.21  ·  µs</text>
+<text x="1001" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Time saved</text>
+<text x="42" y="197" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">32×32   64 → 128</text>
+<rect x="251" y="183" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="251" y="183" width="192.91" height="15" rx="4" fill="#8097ad"/>
+<text x="483" y="197" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">197.29</text>
+<rect x="605" y="183" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="605" y="183" width="143.51" height="15" rx="4" fill="#087e74"/>
+<text x="837" y="197" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">146.77</text>
+<text x="1001" y="197" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">25.61%</text>
+<text x="42" y="231" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">16×16   128 → 256</text>
+<rect x="251" y="217" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="251" y="217" width="192.57" height="15" rx="4" fill="#8097ad"/>
+<text x="483" y="231" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">196.95</text>
+<rect x="605" y="217" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="605" y="217" width="121.82" height="15" rx="4" fill="#087e74"/>
+<text x="837" y="231" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">124.59</text>
+<text x="1001" y="231" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">36.74%</text>
+<text x="42" y="265" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">8×8   256 → 512</text>
+<rect x="251" y="251" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="251" y="251" width="209.93" height="15" rx="4" fill="#8097ad"/>
+<text x="483" y="265" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">214.70</text>
+<rect x="605" y="251" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="605" y="251" width="103.46" height="15" rx="4" fill="#087e74"/>
+<text x="837" y="265" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">105.81</text>
+<text x="1001" y="265" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">50.72%</text>
+<rect x="20" y="295" width="1120" height="185" rx="14" fill="#fff"/>
+<text x="41" y="327" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">80% firing</text>
+<text x="251" y="361" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">122aa8f  ·  µs</text>
+<text x="605" y="361" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">P11.21  ·  µs</text>
+<text x="1001" y="361" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Time saved</text>
+<text x="42" y="394" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">32×32   64 → 128</text>
+<rect x="251" y="380" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="251" y="380" width="192.87" height="15" rx="4" fill="#8097ad"/>
+<text x="483" y="394" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">197.25</text>
+<rect x="605" y="380" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="605" y="380" width="145.51" height="15" rx="4" fill="#087e74"/>
+<text x="837" y="394" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">148.82</text>
+<text x="1001" y="394" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">24.55%</text>
+<text x="42" y="428" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">16×16   128 → 256</text>
+<rect x="251" y="414" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="251" y="414" width="192.55" height="15" rx="4" fill="#8097ad"/>
+<text x="483" y="428" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">196.93</text>
+<rect x="605" y="414" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="605" y="414" width="121.15" height="15" rx="4" fill="#087e74"/>
+<text x="837" y="428" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">123.90</text>
+<text x="1001" y="428" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">37.08%</text>
+<text x="42" y="462" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">8×8   256 → 512</text>
+<rect x="251" y="448" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="251" y="448" width="210.26" height="15" rx="4" fill="#8097ad"/>
+<text x="483" y="462" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">215.04</text>
+<rect x="605" y="448" width="220" height="15" rx="4" fill="#edf2f6"/>
+<rect x="605" y="448" width="103.79" height="15" rx="4" fill="#087e74"/>
+<text x="837" y="462" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">106.15</text>
+<text x="1001" y="462" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">50.63%</text>
+<text x="32" y="519" font-size="17" fill="#46647a" font-weight="500" text-anchor="start">The same reduction order keeps all 18 projection cases bitwise equal across the tested frame counts and firing rates.</text>
+</g>
+</svg>

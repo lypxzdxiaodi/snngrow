@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="600" viewBox="0 0 1160 600" role="img" aria-labelledby="title desc">
+<title id="title">Fewer early flips, smaller changes in predictions</title><desc id="desc">Six checkpoints per dataset   /   Same weights and inputs   /   FP16 vs BF16   /   5,000 validation images reused</desc>
+<g font-family="Segoe UI, Arial, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="1160" height="600" rx="18" fill="#f2f7fa"/>
+<text x="32" y="44" font-size="28" fill="#12344b" font-weight="700" text-anchor="start">Fewer early flips, smaller changes in predictions</text>
+<text x="32" y="75" font-size="18" fill="#46647a" font-weight="500" text-anchor="start">Six checkpoints per dataset   /   Same weights and inputs   /   FP16 vs BF16   /   5,000 validation images reused</text>
+<rect x="20" y="98" width="1120" height="208" rx="14" fill="#fff"/>
+<text x="41" y="130" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">CIFAR-10    /    Selected trajectories   0.298%</text>
+<text x="253" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Stem flips  ·  millions</text>
+<text x="582" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Predictions differ</text>
+<text x="945" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Mean top-1</text>
+<text x="42" y="202" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Native</text>
+<rect x="253" y="188" width="223" height="15" rx="4" fill="#edf2f6"/>
+<rect x="253" y="188" width="211.46" height="15" rx="4" fill="#8097ad"/>
+<text x="488" y="202" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">5.121</text>
+<rect x="582" y="188" width="225" height="15" rx="4" fill="#edf2f6"/>
+<rect x="582" y="188" width="76.06" height="15" rx="4" fill="#8097ad"/>
+<text x="819" y="202" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">9.13%</text>
+<text x="945" y="202" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">79.09%</text>
+<text x="42" y="242" font-size="17" fill="#087e74" font-weight="700" text-anchor="start">Selective  ±0.001</text>
+<rect x="253" y="228" width="223" height="15" rx="4" fill="#edf2f6"/>
+<rect x="253" y="228" width="74.22" height="15" rx="4" fill="#087e74"/>
+<text x="488" y="242" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">1.797</text>
+<rect x="582" y="228" width="225" height="15" rx="4" fill="#edf2f6"/>
+<rect x="582" y="228" width="72.72" height="15" rx="4" fill="#087e74"/>
+<text x="819" y="242" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">8.73%</text>
+<text x="945" y="242" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">78.96%</text>
+<text x="42" y="282" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">FP32 stem</text>
+<rect x="253" y="268" width="223" height="15" rx="4" fill="#edf2f6"/>
+<text x="488" y="282" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.000</text>
+<rect x="582" y="268" width="225" height="15" rx="4" fill="#edf2f6"/>
+<rect x="582" y="268" width="70.86" height="15" rx="4" fill="#3372ae"/>
+<text x="819" y="282" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">8.50%</text>
+<text x="945" y="282" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">78.94%</text>
+<rect x="20" y="319" width="1120" height="208" rx="14" fill="#fff"/>
+<text x="41" y="351" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">CIFAR-100    /    Selected trajectories   0.238%</text>
+<text x="253" y="385" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Stem flips  ·  millions</text>
+<text x="582" y="385" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Predictions differ</text>
+<text x="945" y="385" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">Mean top-1</text>
+<text x="42" y="423" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">Native</text>
+<rect x="253" y="409" width="223" height="15" rx="4" fill="#edf2f6"/>
+<rect x="253" y="409" width="98.96" height="15" rx="4" fill="#8097ad"/>
+<text x="488" y="423" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">2.396</text>
+<rect x="582" y="409" width="225" height="15" rx="4" fill="#edf2f6"/>
+<rect x="582" y="409" width="210.25" height="15" rx="4" fill="#8097ad"/>
+<text x="819" y="423" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">25.23%</text>
+<text x="945" y="423" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">50.34%</text>
+<text x="42" y="463" font-size="17" fill="#087e74" font-weight="700" text-anchor="start">Selective  ±0.001</text>
+<rect x="253" y="449" width="223" height="15" rx="4" fill="#edf2f6"/>
+<rect x="253" y="449" width="25.41" height="15" rx="4" fill="#087e74"/>
+<text x="488" y="463" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.615</text>
+<rect x="582" y="449" width="225" height="15" rx="4" fill="#edf2f6"/>
+<rect x="582" y="449" width="206.17" height="15" rx="4" fill="#087e74"/>
+<text x="819" y="463" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">24.74%</text>
+<text x="945" y="463" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">49.96%</text>
+<text x="42" y="503" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">FP32 stem</text>
+<rect x="253" y="489" width="223" height="15" rx="4" fill="#edf2f6"/>
+<text x="488" y="503" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">0.000</text>
+<rect x="582" y="489" width="225" height="15" rx="4" fill="#edf2f6"/>
+<rect x="582" y="489" width="197.42" height="15" rx="4" fill="#3372ae"/>
+<text x="819" y="503" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">23.69%</text>
+<text x="945" y="503" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">50.17%</text>
+<text x="32" y="573" font-size="17" fill="#46647a" font-weight="500" text-anchor="start">Each prediction rate uses 30,000 pairs. Top-1 averages both inference formats. Only selected stem currents are recomputed.</text>
+</g>
+</svg>

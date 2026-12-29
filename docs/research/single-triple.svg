@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="494" viewBox="0 0 1160 494">
+<title>One kernel leaves only the packed output in memory</title><desc>SEW-ResNet18 ADD   /   seed 2026   /   frozen BN + four IF steps   /   32 images   /   RTX 4090</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="494.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="462.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">One kernel leaves only the packed output in memory</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">SEW-ResNet18 ADD   /   seed 2026   /   frozen BN + four IF steps   /   32 images   /   RTX 4090</text>
+<text x="44" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Inference path</text>
+<text x="305" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Latency  ·  µs</text>
+<text x="589" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Board energy  ·  mJ</text>
+<text x="867" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Extra peak  ·  MiB</text>
+<rect x="43.0" y="162.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="207" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Conv  →  BN  →  IF</text>
+<rect x="305.0" y="191.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="305.0" y="191.0" width="149.8" height="18.0" rx="4" fill="#72899d"/>
+<text x="557" y="207" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">162.45</text>
+<rect x="589.0" y="191.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="589.0" y="191.0" width="154.9" height="18.0" rx="4" fill="#72899d"/>
+<text x="841" y="207" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">167.98</text>
+<rect x="867.0" y="191.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="867.0" y="191.0" width="161.0" height="18.0" rx="4" fill="#72899d"/>
+<text x="1119" y="207" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">32.00</text>
+<text x="44" y="268" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Conv  →  fused BN + IF</text>
+<rect x="305.0" y="252.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="305.0" y="252.0" width="136.1" height="18.0" rx="4" fill="#296ba5"/>
+<text x="557" y="268" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">147.58</text>
+<rect x="589.0" y="252.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="589.0" y="252.0" width="145.8" height="18.0" rx="4" fill="#296ba5"/>
+<text x="841" y="268" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">158.10</text>
+<rect x="867.0" y="252.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="867.0" y="252.0" width="83.0" height="18.0" rx="4" fill="#296ba5"/>
+<text x="1119" y="268" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">16.50</text>
+<rect x="29.0" y="294.0" width="1102.0" height="51.0" rx="7" fill="#ebf7f4"/>
+<text x="44" y="329" font-size="19" fill="#087e74" font-weight="600" text-anchor="start">Single Conv + BN + IF</text>
+<rect x="305.0" y="313.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="305.0" y="313.0" width="141.5" height="18.0" rx="4" fill="#087e74"/>
+<text x="557" y="329" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">153.47</text>
+<rect x="589.0" y="313.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="589.0" y="313.0" width="149.3" height="18.0" rx="4" fill="#087e74"/>
+<text x="841" y="329" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">161.86</text>
+<rect x="867.0" y="313.0" width="166.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="867.0" y="313.0" width="2.5" height="18.0" rx="4" fill="#087e74"/>
+<text x="1119" y="329" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">0.50</text>
+<rect x="43.0" y="374.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="411" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">Identical 512 KiB outputs. Peak counts additional eager allocations above prepared inputs and parameters.</text>
+<text x="44" y="449" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">CUDA events, 19 rounds. NVML includes pauses, four windows at 8% target duty. Energy ranges overlap.</text>
+</g></svg>

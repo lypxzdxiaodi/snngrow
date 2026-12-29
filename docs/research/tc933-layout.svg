@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="552" viewBox="0 0 1160 552">
+<title>One packed IF output serves two convolution passes</title><desc>SEW-ResNet18 ADD    /    6 hidden connections    /    16 channels per word    /    Public PackedSpikes stays LSB-first</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="552.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="520.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">One packed IF output serves two convolution passes</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">SEW-ResNet18 ADD    /    6 hidden connections    /    16 channels per word    /    Public PackedSpikes stays LSB-first</text>
+<rect x="46.0" y="195.0" width="246.0" height="88.0" rx="9" fill="#edf4fe"/>
+<text x="64" y="228" font-size="20" fill="#296ba5" font-weight="700" text-anchor="start">AMP IF</text>
+<text x="64" y="259" font-size="17" fill="#12344b" font-weight="400" text-anchor="start">Round, fire and reset</text>
+<path d="M292 239 H318 V239 H338" fill="none" stroke="#658396" stroke-width="2.5"/>
+<path d="M335 233 L344 239 L335 245 Z" fill="#658396"/>
+<rect x="344.0" y="164.0" width="380.0" height="151.0" rx="10" fill="#e6f6f3"/>
+<text x="364" y="197" font-size="20" fill="#087e74" font-weight="700" text-anchor="start">One pixel, 16 channels</text>
+<rect x="364.0" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="373.5" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="385.2" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="394.7" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="406.4" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="415.9" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="427.6" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="437.1" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="448.8" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="458.3" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="470.0" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="479.5" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="491.2" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="500.7" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="512.4" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="521.9" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="533.6" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="543.1" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="554.8" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="564.3" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="576.0" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="585.5" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="597.2" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="606.7" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="618.4" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="627.9" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<rect x="639.6" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="649.0999999999999" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="660.8" y="213.0" width="19.0" height="32.0" rx="3" fill="#fff"/>
+<text x="670.3" y="236" font-size="16" fill="#12344b" font-weight="600" text-anchor="middle">0</text>
+<rect x="682.0" y="213.0" width="19.0" height="32.0" rx="3" fill="#087e74"/>
+<text x="691.5" y="236" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">1</text>
+<text x="364" y="277" font-size="17" fill="#12344b" font-weight="400" text-anchor="start">1 bit per channel + zero border</text>
+<text x="364" y="300" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">No second spatial mask</text>
+<path d="M724 239 H764 V182 H799" fill="none" stroke="#658396" stroke-width="2.5"/>
+<path d="M796 176 L805 182 L796 188 Z" fill="#658396"/>
+<path d="M724 239 H764 V296 H799" fill="none" stroke="#658396" stroke-width="2.5"/>
+<path d="M796 290 L805 296 L796 302 Z" fill="#658396"/>
+<rect x="805.0" y="139.0" width="306.0" height="86.0" rx="9" fill="#e6f6f3"/>
+<text x="823" y="172" font-size="20" fill="#087e74" font-weight="700" text-anchor="start">3×3 forward</text>
+<text x="823" y="203" font-size="17" fill="#12344b" font-weight="400" text-anchor="start">Load 16 channel bits</text>
+<rect x="805.0" y="253.0" width="306.0" height="86.0" rx="9" fill="#f4eff8"/>
+<text x="823" y="286" font-size="20" fill="#80599b" font-weight="700" text-anchor="start">3×3 dWeight</text>
+<text x="823" y="317" font-size="17" fill="#12344b" font-weight="400" text-anchor="start">Reuse dY for two fragments</text>
+<rect x="44.0" y="361.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="46" y="401" font-size="19" fill="#12344b" font-weight="700" text-anchor="start">Capture peak</text>
+<text x="288" y="401" font-size="19" fill="#296ba5" font-weight="600" text-anchor="start">Spatial   507.3 MiB</text>
+<text x="582" y="401" font-size="19" fill="#087e74" font-weight="600" text-anchor="start">Channel   511.5 MiB</text>
+<text x="923" y="401" font-size="20" fill="#b45821" font-weight="700" text-anchor="start">+4.2 MiB</text>
+<text x="46" y="445" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">Three ADD layers also retain two count planes for backward. Captured updates matched the spatial path bit for bit.</text>
+<text x="46" y="480" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">Incremental PyTorch peak allocation on a shared RTX 3090. Three checkpoints × two precisions, one step each.</text>
+<text x="46" y="512" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">Example bits above are illustrative. Each measured update used four time steps and a batch of 32 CIFAR-10 images.</text>
+</g></svg>

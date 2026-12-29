@@ -1,4 +1,4 @@
-# Copyright 2024 Utarn Technology Co., Ltd.
+# Copyright 2024 Beijing Institute of Technology AETAS Lab. and Utarn Technology Co., Ltd. All rights reserved. 
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -117,18 +117,25 @@ class BaseNode(nn.Module):
         The neuronal reset difference equation.
         """
 
-        if self.detach_reset:
-            spike_d = spike.detach()
+        # A training surrogate may return either representation. Use the
+        # differentiable numeric gate for both terms of a hard reset. The
+        # bool fast path is valid only when no reset gradient is needed.
+        if isinstance(spike, SpikeTensor):
+            if self.detach_reset or not spike.requires_grad:
+                spike_d = spike.elem
+            else:
+                spike_d = spike.to_dense(self.v.dtype)
         else:
-            spike_d = spike
+            spike_d = spike.detach() if self.detach_reset else spike
+        boolean_gate = spike_d.dtype == torch.bool
 
         if self.v_reset is None:
             # soft reset
-            self.v = self.soft_reset(self.v, spike_d.elem, self.v_threshold, self.spike_out)
+            self.v = self.soft_reset(self.v, spike_d, self.v_threshold, boolean_gate)
 
         else:
             # hard reset
-            self.v = self.hard_reset(self.v, spike_d.elem, self.v_reset, self.spike_out)
+            self.v = self.hard_reset(self.v, spike_d, self.v_reset, boolean_gate)
 
     def extra_repr(self):
         return f'v_threshold={self.v_threshold}, v_reset={self.v_reset}, detach_reset={self.detach_reset}, parallel_optim={self.parallel_optim}, T={self.T}'

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 734" width="1100" height="734" role="img" aria-labelledby="title desc">
+<title id="title">SEW-ADD 计算卷积权重梯度需要多久？</title><desc id="desc">RTX 3090   /   T × N = 256   /   独立脉冲，发放率 6%   /   FP32，关闭 TF32   /   越短越好</desc>
+<rect width="1100" height="734" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">SEW-ADD 计算卷积权重梯度需要多久？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   T × N = 256   /   独立脉冲，发放率 6%   /   FP32，关闭 TF32   /   越短越好</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">空间大小 · 通道数</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">上版位打包 · 微秒</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">新版位打包 · 微秒</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">cuDNN · 微秒</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">双路 · 3 × 3</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">步长 1</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">32 × 32   ·   64 → 64</text>
+<rect x="267" y="182" width="176.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2188</text>
+<rect x="531" y="182" width="166.19" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2066</text>
+<rect x="803" y="182" width="110.50" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1373</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">16 × 16   ·   128 → 128</text>
+<rect x="267" y="222" width="156.91" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1950</text>
+<rect x="531" y="222" width="139.92" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1739</text>
+<rect x="803" y="222" width="63.68" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">791</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8 × 8   ·   256 → 256</text>
+<rect x="267" y="262" width="175.01" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">2175</text>
+<rect x="531" y="262" width="145.43" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1808</text>
+<rect x="803" y="262" width="37.21" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">462</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">三路 · 3 × 3</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">步长 2</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">32 × 32   ·   64 → 128</text>
+<rect x="267" y="356" width="108.80" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1352</text>
+<rect x="531" y="356" width="100.43" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1248</text>
+<rect x="803" y="356" width="77.74" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">966</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">16 × 16   ·   128 → 256</text>
+<rect x="267" y="396" width="115.15" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1431</text>
+<rect x="531" y="396" width="97.74" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1215</text>
+<rect x="803" y="396" width="80.82" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1005</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8 × 8   ·   256 → 512</text>
+<rect x="267" y="436" width="127.89" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1590</text>
+<rect x="531" y="436" width="126.02" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1566</text>
+<rect x="803" y="436" width="48.22" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">599</text>
+<rect x="28" y="478" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="503" font-weight="690" font-size="18" fill="#173148" text-anchor="start">三路 · 1 × 1</text>
+<text x="1052" y="503" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">投影 · 步长 2</text>
+<rect x="28" y="519" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="544" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">32 × 32   ·   64 → 128</text>
+<rect x="267" y="530" width="45.37" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">564</text>
+<rect x="531" y="530" width="46.49" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">578</text>
+<rect x="803" y="530" width="19.96" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">248</text>
+<rect x="28" y="559" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="584" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">16 × 16   ·   128 → 256</text>
+<rect x="267" y="570" width="38.94" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">484</text>
+<rect x="531" y="570" width="38.14" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">474</text>
+<rect x="803" y="570" width="15.02" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">187</text>
+<rect x="28" y="599" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="624" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8 × 8   ·   256 → 512</text>
+<rect x="267" y="610" width="57.75" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">718</text>
+<rect x="531" y="610" width="55.58" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">691</text>
+<rect x="803" y="610" width="33.15" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">412</text>
+<text x="35" y="670" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">三列使用相同刻度。各实现交替测量 19 轮，每轮调用 3 次，图中取中位数。</text>
+<text x="35" y="695" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">cuDNN 从预先求和的实值输入开始计时。橙色表示比上版位打包实现慢。</text>
+</g></svg>

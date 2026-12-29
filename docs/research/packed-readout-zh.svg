@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-labelledby="title desc">
+<title id="title">把多路全局平均池化和相加合成一次计算</title><desc id="desc">RTX 3090 · T=4 · N=64 · 80% 发放 · CUDA Graph · 前向与输入梯度 · 20 轮中位数</desc>
+<rect width="1100" height="480" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">把多路全局平均池化和相加合成一次计算</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090 · T=4 · N=64 · 80% 发放 · CUDA Graph · 前向与输入梯度 · 20 轮中位数</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">空间尺寸与通道</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">逐路计算（微秒）</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">融合（微秒）</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">节省时间（微秒）</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">3 路位流</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">共用一份空间梯度</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">4×4 · C=512</text>
+<rect x="267" y="182" width="162.82" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">28.01</text>
+<rect x="531" y="182" width="110.10" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">18.94</text>
+<rect x="803" y="182" width="52.72" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">9.07</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8×8 · C=256</text>
+<rect x="267" y="222" width="143.50" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">24.68</text>
+<rect x="531" y="222" width="66.86" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">11.50</text>
+<rect x="803" y="222" width="76.64" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">13.18</text>
+<rect x="28" y="264" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="289" font-weight="690" font-size="18" fill="#173148" text-anchor="start">2 路位流</text>
+<text x="1052" y="289" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">共用一份空间梯度</text>
+<rect x="28" y="305" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="330" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">16×16 · C=128</text>
+<rect x="267" y="316" width="176.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">30.27</text>
+<rect x="531" y="316" width="32.45" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">5.58</text>
+<rect x="803" y="316" width="143.55" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">24.69</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">32×32 · C=64</text>
+<rect x="267" y="356" width="124.24" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">21.37</text>
+<rect x="531" y="356" width="75.07" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">12.91</text>
+<rect x="803" y="356" width="49.17" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">8.46</text>
+<text x="35" y="416" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">位图直接计数，按空间面积缩放一次。输入梯度保留所有重复来源的贡献。</text>
+<text x="35" y="441" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">计时从末层脉冲到发放率及其输入梯度，不含神经元、全连接层或优化器。</text>
+</g></svg>

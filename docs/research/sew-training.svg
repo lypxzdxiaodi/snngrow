@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 654" width="1100" height="654" role="img" aria-labelledby="title desc">
+<title id="title">Training cost after readout fusion and deferred SGD</title><desc id="desc">SEW-ResNet18 · CIFAR-10 · RTX 3090   /   128 SGD steps per run   /   T=4, N=64   /   Medians of three launches</desc>
+<rect width="1100" height="654" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Training cost after readout fusion and deferred SGD</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">SEW-ResNet18 · CIFAR-10 · RTX 3090   /   128 SGD steps per run   /   T=4, N=64   /   Medians of three launches</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Training backend</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Active train · img/s</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Training · mJ/image</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Peak reserved · MiB</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">Dense controls</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Matched inputs</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="182" width="127.50" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">733</text>
+<rect x="531" y="182" width="171.76" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">626.5</text>
+<rect x="803" y="182" width="154.30" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3290</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="222" width="127.84" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">735</text>
+<rect x="531" y="222" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">652.9</text>
+<rect x="803" y="222" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3774</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="267" y="262" width="167.87" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">965</text>
+<rect x="531" y="262" width="159.21" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">580.7</text>
+<rect x="803" y="262" width="143.23" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3054</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SNNGrow · eager</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Saved activations</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Prior · d0b7e64</text>
+<rect x="267" y="356" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">983</text>
+<rect x="531" y="356" width="158.46" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">578.0</text>
+<rect x="803" y="356" width="91.92" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1960</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Current</text>
+<rect x="267" y="396" width="167.61" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">963</text>
+<rect x="531" y="396" width="161.93" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">590.7</text>
+<rect x="803" y="396" width="91.92" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1960</text>
+<rect x="28" y="438" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="463" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SNNGrow · graph with SGD</text>
+<text x="1052" y="463" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">Saved activations</text>
+<rect x="28" y="479" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="504" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Prior · d0b7e64</text>
+<rect x="267" y="490" width="166.62" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">957</text>
+<rect x="531" y="490" width="164.79" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">601.1</text>
+<rect x="803" y="490" width="53.84" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="504" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1148</text>
+<rect x="28" y="519" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="544" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Current</text>
+<rect x="267" y="530" width="163.72" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">941</text>
+<rect x="531" y="530" width="164.02" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">598.3</text>
+<rect x="803" y="530" width="54.03" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1152</text>
+<text x="35" y="590" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Independent scales. Active speed excludes pacing. Training energy includes pacing but excludes setup.</text>
+<text x="35" y="615" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">PyTorch reservations include cache and graph pools. Driver and external CuPy allocations are excluded.</text>
+</g></svg>

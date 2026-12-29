@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="605" viewBox="0 0 1160 605">
+<title>发放率如何改变 3×3 权重梯度的计算成本</title><desc>RTX 4060 Laptop  /  FP32  /  128 帧  /  相对 cuDNN 的耗时，越低越好</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="605.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="573.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">发放率如何改变 3×3 权重梯度的计算成本</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">RTX 4060 Laptop  /  FP32  /  128 帧  /  相对 cuDNN 的耗时，越低越好</text>
+<rect x="45.0" y="118.0" width="20.0" height="13.0" rx="3" fill="#087e74"/>
+<text x="74" y="131" font-size="18" fill="#12344b" font-weight="400" text-anchor="start">P9.30 位打包</text>
+<rect x="265.0" y="118.0" width="20.0" height="13.0" rx="3" fill="#72899d"/>
+<text x="294" y="131" font-size="18" fill="#12344b" font-weight="400" text-anchor="start">P9.29 位打包</text>
+<text x="500" y="131" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">竖线为 cuDNN 基准，已提前将多路输入相加。</text>
+<text x="45" y="179" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">输入尺寸与路数</text>
+<text x="210" y="179" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">1% 发放率</text>
+<text x="45" y="221" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">32×32   /   2 路</text>
+<rect x="210.0" y="201.0" width="74.7" height="9.0" rx="2" fill="#72899d"/>
+<rect x="210.0" y="215.0" width="71.2" height="12.0" rx="2" fill="#087e74"/>
+<text x="482" y="220" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">0.76×</text>
+<text x="45" y="272" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">32×32   /   3 路</text>
+<rect x="210.0" y="252.0" width="86.2" height="9.0" rx="2" fill="#72899d"/>
+<rect x="210.0" y="266.0" width="79.1" height="12.0" rx="2" fill="#087e74"/>
+<text x="482" y="271" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">0.84×</text>
+<text x="45" y="323" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">16×16   /   2 路</text>
+<rect x="210.0" y="303.0" width="95.9" height="9.0" rx="2" fill="#72899d"/>
+<rect x="210.0" y="317.0" width="91.4" height="12.0" rx="2" fill="#087e74"/>
+<text x="482" y="322" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">0.97×</text>
+<text x="45" y="374" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">16×16   /   3 路</text>
+<rect x="210.0" y="354.0" width="113.0" height="9.0" rx="2" fill="#72899d"/>
+<rect x="210.0" y="368.0" width="104.1" height="12.0" rx="2" fill="#087e74"/>
+<text x="482" y="373" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.11×</text>
+<text x="45" y="425" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">8×8   /   2 路</text>
+<rect x="210.0" y="405.0" width="95.5" height="9.0" rx="2" fill="#72899d"/>
+<rect x="210.0" y="419.0" width="89.5" height="12.0" rx="2" fill="#087e74"/>
+<text x="482" y="424" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">0.95×</text>
+<text x="45" y="476" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">8×8   /   3 路</text>
+<rect x="210.0" y="456.0" width="133.6" height="9.0" rx="2" fill="#72899d"/>
+<rect x="210.0" y="470.0" width="123.4" height="12.0" rx="2" fill="#087e74"/>
+<text x="482" y="475" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.31×</text>
+<rect x="303.0" y="193.0" width="2.0" height="297.0" rx="0" fill="#12344b"/>
+<text x="513" y="179" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">17% 发放率</text>
+<rect x="513.0" y="201.0" width="132.2" height="9.0" rx="2" fill="#72899d"/>
+<rect x="513.0" y="215.0" width="121.4" height="12.0" rx="2" fill="#087e74"/>
+<text x="785" y="220" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.29×</text>
+<rect x="513.0" y="252.0" width="134.0" height="9.0" rx="2" fill="#72899d"/>
+<rect x="513.0" y="266.0" width="127.7" height="12.0" rx="2" fill="#087e74"/>
+<text x="785" y="271" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.36×</text>
+<rect x="513.0" y="303.0" width="171.7" height="9.0" rx="2" fill="#72899d"/>
+<rect x="513.0" y="317.0" width="156.4" height="12.0" rx="2" fill="#087e74"/>
+<text x="785" y="322" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.66×</text>
+<rect x="513.0" y="354.0" width="183.4" height="9.0" rx="2" fill="#72899d"/>
+<rect x="513.0" y="368.0" width="172.6" height="12.0" rx="2" fill="#087e74"/>
+<text x="785" y="373" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.84×</text>
+<rect x="513.0" y="405.0" width="171.9" height="9.0" rx="2" fill="#72899d"/>
+<rect x="513.0" y="419.0" width="152.5" height="12.0" rx="2" fill="#087e74"/>
+<text x="785" y="424" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.62×</text>
+<rect x="513.0" y="456.0" width="209.0" height="9.0" rx="2" fill="#72899d"/>
+<rect x="513.0" y="470.0" width="193.7" height="12.0" rx="2" fill="#087e74"/>
+<text x="785" y="475" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">2.06×</text>
+<rect x="606.0" y="193.0" width="2.0" height="297.0" rx="0" fill="#12344b"/>
+<text x="816" y="179" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">80% 发放率</text>
+<rect x="816.0" y="201.0" width="129.2" height="9.0" rx="2" fill="#72899d"/>
+<rect x="816.0" y="215.0" width="127.9" height="12.0" rx="2" fill="#087e74"/>
+<text x="1088" y="220" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.36×</text>
+<rect x="816.0" y="252.0" width="139.2" height="9.0" rx="2" fill="#72899d"/>
+<rect x="816.0" y="266.0" width="130.3" height="12.0" rx="2" fill="#087e74"/>
+<text x="1088" y="271" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.39×</text>
+<rect x="816.0" y="303.0" width="179.0" height="9.0" rx="2" fill="#72899d"/>
+<rect x="816.0" y="317.0" width="165.0" height="12.0" rx="2" fill="#087e74"/>
+<text x="1088" y="322" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.76×</text>
+<rect x="816.0" y="354.0" width="178.7" height="9.0" rx="2" fill="#72899d"/>
+<rect x="816.0" y="368.0" width="166.0" height="12.0" rx="2" fill="#087e74"/>
+<text x="1088" y="373" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.77×</text>
+<rect x="816.0" y="405.0" width="173.4" height="9.0" rx="2" fill="#72899d"/>
+<rect x="816.0" y="419.0" width="163.6" height="12.0" rx="2" fill="#087e74"/>
+<text x="1088" y="424" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">1.74×</text>
+<rect x="816.0" y="456.0" width="207.4" height="9.0" rx="2" fill="#72899d"/>
+<rect x="816.0" y="470.0" width="191.1" height="12.0" rx="2" fill="#087e74"/>
+<text x="1088" y="475" font-size="18" fill="#087e74" font-weight="700" text-anchor="end">2.03×</text>
+<rect x="909.0" y="193.0" width="2.0" height="297.0" rx="0" fill="#12344b"/>
+<rect x="44.0" y="504.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="45" y="536" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">发放率为 80% 时，六种形状相对上版的耗时降幅中位数为 6.8%，cuDNN 仍在六种形状上领先。</text>
+<text x="45" y="569" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">双路步长为 1，三路步长为 2。每组取 13 轮中位数，位打包计时包含窗口准备。</text>
+</g></svg>

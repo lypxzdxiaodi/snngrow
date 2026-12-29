@@ -1,4 +1,4 @@
-# Copyright 2024 Utarn Technology Co., Ltd.
+# Copyright 2024 Beijing Institute of Technology AETAS Lab. and Utarn Technology Co., Ltd. All rights reserved. 
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -33,11 +33,11 @@ class from_dense(Function):
 class to_dense(Function):
     @staticmethod
     def forward(ctx, spike_tensor, dtype=torch.float32):
-        return spike_tensor.to(dtype)
+        return spike_tensor.elem.to(dtype)
 
     @staticmethod
     def backward(ctx, grad_output):
-        return grad_output
+        return grad_output, None
 
 class SpikeTensor(torch.Tensor):
     @staticmethod
@@ -57,18 +57,34 @@ class SpikeTensor(torch.Tensor):
         return from_dense.apply(dense_tensor)
     
     def to_dense(self, dtype=torch.float32):
-        return to_dense.apply(self.elem, dtype)
+        # The wrapper holds the surrogate edge. Its bool storage has no grad.
+        return to_dense.apply(self, dtype)
     
     __torch_function__ = torch._C._disabled_torch_function_impl
 
     @classmethod
     def __torch_dispatch__(cls, func, types, args, kwargs=None):
-        if func is torch.ops.aten.mm.default:
-            print("mm is called")
-            args, kwargs = pytree.tree_map_only(SpikeTensor, lambda x: x.to_dense(), (args, kwargs))
-            return func(*args, **kwargs)
-        elif func is torch.ops.aten.mul.Tensor:
-            print("mul is called")
+        if func in (torch.ops.aten.sum.default, torch.ops.aten.sum.dim_IntList):
+            # Accumulate numerically using the public dtype unless overridden.
+            options = dict(kwargs or {})
+            if options.get("dtype") is None:
+                options["dtype"] = args[0].dtype
+            return func(args[0].elem, *args[1:], **options)
+        if func in (torch.ops.aten.mul.Tensor, torch.ops.aten.mul.Scalar):
+            # Legacy storage is a byte per spike. TensorIterator can promote
+            # bool to FP32 on load, avoiding a dense temporary for the common
+            # case. Autograd still sees the outer numeric multiplication.
+            left, right = args
+            if isinstance(left, SpikeTensor) and isinstance(right, SpikeTensor):
+                return (left.elem & right.elem).to(torch.float32)
+            spike, value = (left, right) if isinstance(left, SpikeTensor) else (right, left)
+            if isinstance(value, torch.Tensor) and value.dtype == torch.float32:
+                return torch.mul(spike.elem, value)
+            if type(value) in (int, float, bool) and torch.get_default_dtype() == torch.float32:
+                return torch.mul(spike.elem, float(value))
+            # Preserve the wrapper's public FP32 promotion rules elsewhere.
+            return torch.mul(spike.to_dense(), value)
+        if func == torch.ops.aten.mm.default:
             args, kwargs = pytree.tree_map_only(SpikeTensor, lambda x: x.to_dense(), (args, kwargs))
             return func(*args, **kwargs)
         else:

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" role="img" aria-labelledby="title desc">
+<title id="title">只改变 PLIF 的充电舍入次序</title><desc id="desc">CIFAR-100 · RTX 3090 · 训练态 · 每种精度 2.85 亿个阈值位置 · 与位打包结果比较</desc>
+<rect width="1100" height="640" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">只改变 PLIF 的充电舍入次序</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">CIFAR-100 · RTX 3090 · 训练态 · 每种精度 2.85 亿个阈值位置 · 与位打包结果比较</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">补行对照</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">阈值翻转次数</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">预测变化次数</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">梯度相对 L2 最大值</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">FP16 · PLIF</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">固定检查点 · 128 张验证图</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">CuPy · 原充电</text>
+<rect x="267" y="182" width="144.68" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">144503</text>
+<rect x="531" y="182" width="179.00" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3</text>
+<rect x="803" y="182" width="160.45" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.511</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">CuPy · 局部舍入</text>
+<rect x="267" y="222" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="531" y="222" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="803" y="222" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.1e-6</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="262" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="531" y="262" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="803" y="262" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.1e-6</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="302" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="531" y="302" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="803" y="302" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.1e-6</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">BF16 · PLIF</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">固定检查点 · 128 张验证图</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">CuPy · 原充电</text>
+<rect x="267" y="396" width="171.00" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">170789</text>
+<rect x="531" y="396" width="179.00" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">3</text>
+<rect x="803" y="396" width="177.00" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.564</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">CuPy · 局部舍入</text>
+<rect x="267" y="436" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="531" y="436" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="803" y="436" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.1e-6</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">PyTorch</text>
+<rect x="267" y="476" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="531" y="476" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="803" y="476" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.1e-6</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">SpikingJelly torch</text>
+<rect x="267" y="516" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="531" y="516" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="803" y="516" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.1e-6</text>
+<text x="35" y="576" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">保持 CuPy 全局设置不变，17 个 PLIF 层在加法前对充电乘积舍入，反向核保持原样。</text>
+<text x="35" y="601" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">三种对齐对照的阈值和预测一致，梯度仍有尾差。每种精度用相同输入，不更新权重。</text>
+</g></svg>

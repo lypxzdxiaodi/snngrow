@@ -1,4 +1,4 @@
-# Copyright 2024 Utarn Technology Co., Ltd.
+# Copyright 2024 Beijing Institute of Technology AETAS Lab. and Utarn Technology Co., Ltd. All rights reserved. 
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -31,7 +31,8 @@ class atan(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_output):
-        return atan_backward(grad_output, ctx.saved_tensors[0], ctx.alpha)
+        dx, _ = atan_backward(grad_output, ctx.saved_tensors[0], ctx.alpha)
+        return dx, None, None
 
 
 class ATan(SurrogateFunctionBase):

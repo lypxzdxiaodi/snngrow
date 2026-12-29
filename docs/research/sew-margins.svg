@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="548" viewBox="0 0 1160 548">
+<title>Fewer threshold flips require more convolution replays</title><desc>3 checkpoints  /  IF  /  FP32  /  first 18 batches for selection  /  ordered packed reference</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="548.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="516.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">Fewer threshold flips require more convolution replays</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">3 checkpoints  /  IF  /  FP32  /  first 18 batches for selection  /  ordered packed reference</text>
+<text x="48" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Margin</text>
+<text x="228" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Layers replayed</text>
+<text x="575" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Spike flips</text>
+<text x="757" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Top-1 changes</text>
+<text x="937" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Max grad rel. L2</text>
+<rect x="43.0" y="159.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="48" y="197" font-size="19" fill="#475f72" font-weight="500" text-anchor="start">PyTorch</text>
+<rect x="228.0" y="182.0" width="206.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<text x="512" y="197" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0.0%</text>
+<text x="666" y="197" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">445,127</text>
+<text x="866" y="197" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">7</text>
+<text x="1090" y="197" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">5.03e-01</text>
+<text x="48" y="237" font-size="19" fill="#475f72" font-weight="500" text-anchor="start">1e−6</text>
+<rect x="228.0" y="222.0" width="206.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="228.0" y="222.0" width="94.4" height="17.0" rx="4" fill="#296ba5"/>
+<text x="512" y="237" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">45.8%</text>
+<text x="666" y="237" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">114</text>
+<text x="866" y="237" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0</text>
+<text x="1090" y="237" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">2.21e-03</text>
+<text x="48" y="277" font-size="19" fill="#475f72" font-weight="500" text-anchor="start">2e−6</text>
+<rect x="228.0" y="262.0" width="206.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="228.0" y="262.0" width="123.6" height="17.0" rx="4" fill="#296ba5"/>
+<text x="512" y="277" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">60.0%</text>
+<text x="666" y="277" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">33</text>
+<text x="866" y="277" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0</text>
+<text x="1090" y="277" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">1.09e-03</text>
+<rect x="37.0" y="291.0" width="1085.0" height="37.0" rx="5" fill="#e9f8f5"/>
+<text x="48" y="317" font-size="19" fill="#087e74" font-weight="700" text-anchor="start">3e−6</text>
+<rect x="228.0" y="302.0" width="206.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="228.0" y="302.0" width="145.3" height="17.0" rx="4" fill="#087e74"/>
+<text x="512" y="317" font-size="19" fill="#087e74" font-weight="600" text-anchor="end">70.6%</text>
+<text x="666" y="317" font-size="19" fill="#087e74" font-weight="600" text-anchor="end">0</text>
+<text x="866" y="317" font-size="19" fill="#087e74" font-weight="600" text-anchor="end">0</text>
+<text x="1090" y="317" font-size="19" fill="#087e74" font-weight="600" text-anchor="end">1.23e-06</text>
+<text x="48" y="357" font-size="19" fill="#475f72" font-weight="500" text-anchor="start">1e−5</text>
+<rect x="228.0" y="342.0" width="206.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="228.0" y="342.0" width="190.6" height="17.0" rx="4" fill="#296ba5"/>
+<text x="512" y="357" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">92.5%</text>
+<text x="666" y="357" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0</text>
+<text x="866" y="357" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0</text>
+<text x="1090" y="357" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">8.19e-07</text>
+<text x="48" y="397" font-size="19" fill="#475f72" font-weight="500" text-anchor="start">All layers</text>
+<rect x="228.0" y="382.0" width="206.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="228.0" y="382.0" width="206.0" height="17.0" rx="4" fill="#296ba5"/>
+<text x="512" y="397" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">100.0%</text>
+<text x="666" y="397" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0</text>
+<text x="866" y="397" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">0</text>
+<text x="1090" y="397" font-size="19" fill="#475f72" font-weight="600" text-anchor="end">2.53e-07</text>
+<rect x="43.0" y="422.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="48" y="462" font-size="20" fill="#087e74" font-weight="700" text-anchor="start">Next 12 batches at 3e−6</text>
+<text x="375" y="462" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">184 of 240 layers replayed    /    0 flips    /    0 prediction changes</text>
+<text x="48" y="506" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">The diagnostic uses its own voltages. Whole-layer replay includes every sample and time step.</text>
+</g></svg>

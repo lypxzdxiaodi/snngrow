@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="870" viewBox="0 0 1160 870" role="img" aria-labelledby="title desc">
+<title id="title">Training throughput, backward speed and energy per image</title><desc id="desc">RTX 3090   /   FP32   /   T = 4   /   Three runs per row   /   Board energy includes 40% duty pacing</desc>
+<g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif">
+<rect x="0" y="0" width="1160" height="870" fill="#f3f7fa" rx="18"/>
+<text x="32" y="44" font-size="28" fill="#16344b" font-weight="700" text-anchor="start">Training throughput, backward speed and energy per image</text>
+<text x="32" y="75" font-size="18" fill="#506982" font-weight="500" text-anchor="start">RTX 3090   /   FP32   /   T = 4   /   Three runs per row   /   Board energy includes 40% duty pacing</text>
+<rect x="22" y="98" width="1116" height="350" fill="#fff" rx="12"/>
+<text x="43" y="135" font-size="21" fill="#16344b" font-weight="700" text-anchor="start">CIFAR-10   /   SEW-ResNet18 · ADD · IF    N = 64</text>
+<text x="252" y="173" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Active img/s  ↑</text>
+<text x="551" y="173" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Backward img/s  ↑</text>
+<text x="850" y="173" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Board mJ/img  ↓</text>
+<rect x="44" y="185" width="1060" height="1" fill="#dae4ed" rx="0"/>
+<text x="44" y="213" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">PyTorch</text>
+<rect x="252" y="200" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="200" width="130.5" height="14" fill="#8497ad" rx="4"/>
+<text x="505" y="213" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">786</text>
+<rect x="551" y="200" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="200" width="124.8" height="14" fill="#8497ad" rx="4"/>
+<text x="804" y="213" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1274</text>
+<rect x="850" y="200" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="200" width="123.2" height="14" fill="#8497ad" rx="4"/>
+<text x="1103" y="213" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">612.9</text>
+<text x="44" y="249" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">SpikingJelly torch</text>
+<rect x="252" y="236" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="236" width="124.1" height="14" fill="#8497ad" rx="4"/>
+<text x="505" y="249" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">747</text>
+<rect x="551" y="236" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="236" width="116.4" height="14" fill="#8497ad" rx="4"/>
+<text x="804" y="249" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1188</text>
+<rect x="850" y="236" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="236" width="130.4" height="14" fill="#8497ad" rx="4"/>
+<text x="1103" y="249" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">648.6</text>
+<text x="44" y="285" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="252" y="272" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="272" width="171.4" height="14" fill="#2161ad" rx="4"/>
+<text x="505" y="285" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1032</text>
+<rect x="551" y="272" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="272" width="184.8" height="14" fill="#2161ad" rx="4"/>
+<text x="804" y="285" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1887</text>
+<rect x="850" y="272" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="272" width="113.4" height="14" fill="#2161ad" rx="4"/>
+<text x="1103" y="285" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">563.8</text>
+<text x="44" y="321" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">SNNGrow 8fad1bb</text>
+<rect x="252" y="308" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="308" width="184.4" height="14" fill="#687687" rx="4"/>
+<text x="505" y="321" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1110</text>
+<rect x="551" y="308" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="308" width="164.1" height="14" fill="#687687" rx="4"/>
+<text x="804" y="321" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1676</text>
+<rect x="850" y="308" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="308" width="108.2" height="14" fill="#687687" rx="4"/>
+<text x="1103" y="321" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">538.0</text>
+<text x="44" y="357" font-size="16" fill="#007966" font-weight="700" text-anchor="start">SNNGrow saved</text>
+<rect x="252" y="344" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="344" width="177.6" height="14" fill="#007966" rx="4"/>
+<text x="505" y="357" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1069</text>
+<rect x="551" y="344" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="344" width="167.2" height="14" fill="#007966" rx="4"/>
+<text x="804" y="357" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1707</text>
+<rect x="850" y="344" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="344" width="111" height="14" fill="#007966" rx="4"/>
+<text x="1103" y="357" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">551.9</text>
+<text x="44" y="393" font-size="16" fill="#007966" font-weight="560" text-anchor="start">SNNGrow replay</text>
+<rect x="252" y="380" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="380" width="133.8" height="14" fill="#007966" rx="4"/>
+<text x="505" y="393" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">806</text>
+<rect x="551" y="380" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="380" width="111.4" height="14" fill="#007966" rx="4"/>
+<text x="804" y="393" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1138</text>
+<rect x="850" y="380" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="380" width="119.9" height="14" fill="#007966" rx="4"/>
+<text x="1103" y="393" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">596.5</text>
+<text x="44" y="429" font-size="16" fill="#007966" font-weight="560" text-anchor="start">SNNGrow graph + SGD</text>
+<rect x="252" y="416" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="416" width="171.9" height="14" fill="#007966" rx="4"/>
+<text x="505" y="429" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1035</text>
+<text x="804" y="429" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">—</text>
+<rect x="850" y="416" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="416" width="113" height="14" fill="#007966" rx="4"/>
+<text x="1103" y="429" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">562.2</text>
+<rect x="22" y="465" width="1116" height="350" fill="#fff" rx="12"/>
+<text x="43" y="502" font-size="21" fill="#16344b" font-weight="700" text-anchor="start">CIFAR-100   /   Spiking ResNet18 · PLIF    N = 32</text>
+<text x="252" y="540" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Active img/s  ↑</text>
+<text x="551" y="540" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Backward img/s  ↑</text>
+<text x="850" y="540" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Board mJ/img  ↓</text>
+<rect x="44" y="552" width="1060" height="1" fill="#dae4ed" rx="0"/>
+<text x="44" y="580" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">PyTorch</text>
+<rect x="252" y="567" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="567" width="112.5" height="14" fill="#8497ad" rx="4"/>
+<text x="505" y="580" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">678</text>
+<rect x="551" y="567" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="567" width="109.2" height="14" fill="#8497ad" rx="4"/>
+<text x="804" y="580" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1115</text>
+<rect x="850" y="567" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="567" width="172.5" height="14" fill="#8497ad" rx="4"/>
+<text x="1103" y="580" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">857.9</text>
+<text x="44" y="616" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">SpikingJelly torch</text>
+<rect x="252" y="603" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="603" width="101.4" height="14" fill="#8497ad" rx="4"/>
+<text x="505" y="616" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">611</text>
+<rect x="551" y="603" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="603" width="96.9" height="14" fill="#8497ad" rx="4"/>
+<text x="804" y="616" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">989</text>
+<rect x="850" y="603" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="603" width="183.1" height="14" fill="#8497ad" rx="4"/>
+<text x="1103" y="616" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">910.6</text>
+<text x="44" y="652" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">SpikingJelly CuPy</text>
+<rect x="252" y="639" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="639" width="146.4" height="14" fill="#2161ad" rx="4"/>
+<text x="505" y="652" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">881</text>
+<rect x="551" y="639" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="639" width="153" height="14" fill="#2161ad" rx="4"/>
+<text x="804" y="652" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1562</text>
+<rect x="850" y="639" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="639" width="121.5" height="14" fill="#2161ad" rx="4"/>
+<text x="1103" y="652" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">604.5</text>
+<text x="44" y="688" font-size="16" fill="#16344b" font-weight="560" text-anchor="start">SNNGrow 8fad1bb</text>
+<rect x="252" y="675" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="675" width="174.5" height="14" fill="#687687" rx="4"/>
+<text x="505" y="688" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1050</text>
+<rect x="551" y="675" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="675" width="165.1" height="14" fill="#687687" rx="4"/>
+<text x="804" y="688" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1686</text>
+<rect x="850" y="675" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="675" width="107.1" height="14" fill="#687687" rx="4"/>
+<text x="1103" y="688" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">532.9</text>
+<text x="44" y="724" font-size="16" fill="#007966" font-weight="700" text-anchor="start">SNNGrow saved</text>
+<rect x="252" y="711" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="711" width="160.5" height="14" fill="#007966" rx="4"/>
+<text x="505" y="724" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">966</text>
+<rect x="551" y="711" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="711" width="161.1" height="14" fill="#007966" rx="4"/>
+<text x="804" y="724" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1644</text>
+<rect x="850" y="711" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="711" width="107.4" height="14" fill="#007966" rx="4"/>
+<text x="1103" y="724" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">534.2</text>
+<text x="44" y="760" font-size="16" fill="#007966" font-weight="560" text-anchor="start">SNNGrow replay</text>
+<rect x="252" y="747" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="747" width="138" height="14" fill="#007966" rx="4"/>
+<text x="505" y="760" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">831</text>
+<rect x="551" y="747" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="551" y="747" width="125.5" height="14" fill="#007966" rx="4"/>
+<text x="804" y="760" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1281</text>
+<rect x="850" y="747" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="747" width="112.4" height="14" fill="#007966" rx="4"/>
+<text x="1103" y="760" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">559.2</text>
+<text x="44" y="796" font-size="16" fill="#007966" font-weight="560" text-anchor="start">SNNGrow graph + SGD</text>
+<rect x="252" y="783" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="252" y="783" width="168.2" height="14" fill="#007966" rx="4"/>
+<text x="505" y="796" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">1013</text>
+<text x="804" y="796" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">—</text>
+<rect x="850" y="783" width="191" height="14" fill="#f0f4f8" rx="4"/>
+<rect x="850" y="783" width="113.8" height="14" fill="#007966" rx="4"/>
+<text x="1103" y="796" font-size="17" fill="#16344b" font-weight="600" text-anchor="end">566.0</text>
+<text x="38" y="849" font-size="17" fill="#506982" font-weight="500" text-anchor="start">8fad1bb used saved activations. Graph replay measures the whole update, so separate backward timing is unavailable.</text>
+</g>
+</svg>

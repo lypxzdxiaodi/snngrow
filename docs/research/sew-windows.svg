@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="652" viewBox="0 0 1160 652">
+<title>How much work is included in one convolution?</title><desc>SEW-ResNet18   /   layer2.0.first.conv   /   128 frames   /   FP32, TF32 off   /   RTX 4090</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="652.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="620.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">How much work is included in one convolution?</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">SEW-ResNet18   /   layer2.0.first.conv   /   128 frames   /   FP32, TF32 off   /   RTX 4090</text>
+<text x="44" y="139" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Inputs and operation</text>
+<text x="393" y="139" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">CUDA event  ·  µs / call</text>
+<text x="774" y="139" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Board energy  ·  mJ / call</text>
+<rect x="43.0" y="155.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="197" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Ordered  ·  34f77c6</text>
+<rect x="393.0" y="181.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="181.0" width="156.2" height="18.0" rx="4" fill="#72899d"/>
+<text x="739" y="197" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">180.22</text>
+<rect x="774.0" y="181.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="181.0" width="139.3" height="18.0" rx="4" fill="#72899d"/>
+<text x="1120" y="197" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">174.19</text>
+<rect x="31.0" y="217.0" width="1098.0" height="49.0" rx="7" fill="#eaf7f4"/>
+<text x="44" y="250" font-size="19" fill="#087e74" font-weight="600" text-anchor="start">Ordered  ·  skip empty stripes</text>
+<rect x="393.0" y="234.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="234.0" width="123.4" height="18.0" rx="4" fill="#087e74"/>
+<text x="739" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">142.34</text>
+<rect x="774.0" y="234.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="234.0" width="110.6" height="18.0" rx="4" fill="#087e74"/>
+<text x="1120" y="250" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">138.31</text>
+<text x="44" y="303" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Counted  ·  packed</text>
+<rect x="393.0" y="287.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="287.0" width="122.8" height="18.0" rx="4" fill="#296ba5"/>
+<text x="739" y="303" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">141.66</text>
+<rect x="774.0" y="287.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="287.0" width="120.2" height="18.0" rx="4" fill="#296ba5"/>
+<text x="1120" y="303" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">150.30</text>
+<text x="44" y="356" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Packed decode + cuDNN</text>
+<rect x="393.0" y="340.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="340.0" width="136.9" height="18.0" rx="4" fill="#b45821"/>
+<text x="739" y="356" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">157.95</text>
+<rect x="774.0" y="340.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="340.0" width="147.9" height="18.0" rx="4" fill="#b45821"/>
+<text x="1120" y="356" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">184.88</text>
+<rect x="43.0" y="376.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="409" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Pre-summed FP32 + cuDNN</text>
+<rect x="393.0" y="393.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="393.0" width="128.2" height="18.0" rx="4" fill="#80599b"/>
+<text x="739" y="409" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">147.97</text>
+<rect x="774.0" y="393.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="393.0" width="130.3" height="18.0" rx="4" fill="#80599b"/>
+<text x="1120" y="409" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">162.86</text>
+<text x="44" y="462" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">One-pass FP32 sum + cuDNN</text>
+<rect x="393.0" y="446.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="446.0" width="248.3" height="18.0" rx="4" fill="#72899d"/>
+<text x="739" y="462" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">286.46</text>
+<rect x="774.0" y="446.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="446.0" width="233.7" height="18.0" rx="4" fill="#72899d"/>
+<text x="1120" y="462" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">292.09</text>
+<text x="44" y="515" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">Two FP32 adds + cuDNN</text>
+<rect x="393.0" y="499.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="393.0" y="499.0" width="259.5" height="18.0" rx="4" fill="#72899d"/>
+<text x="739" y="515" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">299.39</text>
+<rect x="774.0" y="499.0" width="260.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="774.0" y="499.0" width="255.6" height="18.0" rx="4" fill="#72899d"/>
+<text x="1120" y="515" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">319.55</text>
+<rect x="43.0" y="546.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="44" y="582" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">Median across three seeds. Each uses 19 timing rounds and four paced energy windows at 8% target duty.</text>
+<text x="44" y="614" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">Rows 1–4 start with three packed streams. The last three start with one or three prepared FP32 maps.</text>
+</g></svg>

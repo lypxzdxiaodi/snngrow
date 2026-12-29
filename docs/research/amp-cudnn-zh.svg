@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 774" width="1100" height="774" role="img" aria-labelledby="title desc">
+<title id="title">保留 cuDNN 时，阈值判断是否一致？</title><desc id="desc">RTX 3090    /    CIFAR-10 和 CIFAR-100    /    FP16 和 BF16    /    验证集第 285–292 批</desc>
+<rect width="1100" height="774" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">保留 cuDNN 时，阈值判断是否一致？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090    /    CIFAR-10 和 CIFAR-100    /    FP16 和 BF16    /    验证集第 285–292 批</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">稠密对照</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">每百万次阈值翻转数</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">最大梯度相对 L2</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">分类改变次数</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">PyTorch</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">32 批 · 512 次预测</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原生 AMP</text>
+<rect x="267" y="182" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">11775.7</text>
+<rect x="531" y="182" width="136.74" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.786</text>
+<rect x="803" y="182" width="159.65" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">92</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32 累加</text>
+<rect x="267" y="222" width="3.19" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">219.7</text>
+<rect x="531" y="222" width="66.89" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.384</text>
+<rect x="803" y="222" width="13.88" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">8</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">cuDNN 补行</text>
+<rect x="267" y="262" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="531" y="262" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.3e-6</text>
+<rect x="803" y="262" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="304" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="329" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SpikingJelly torch</text>
+<text x="1052" y="329" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">32 批 · 512 次预测</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原生 AMP</text>
+<rect x="267" y="356" width="152.09" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">10473.2</text>
+<rect x="531" y="356" width="178.98" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.028</text>
+<rect x="803" y="356" width="168.32" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">97</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32 累加</text>
+<rect x="267" y="396" width="3.19" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">219.7</text>
+<rect x="531" y="396" width="66.89" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.384</text>
+<rect x="803" y="396" width="13.88" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">8</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">cuDNN 补行</text>
+<rect x="267" y="436" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="531" y="436" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.3e-6</text>
+<rect x="803" y="436" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="478" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="503" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SpikingJelly CuPy</text>
+<text x="1052" y="503" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">32 批 · 512 次预测</text>
+<rect x="28" y="519" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="544" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原生 AMP *</text>
+<rect x="267" y="530" width="159.47" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">10981.5</text>
+<rect x="531" y="530" width="179.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.028</text>
+<rect x="803" y="530" width="177.00" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="544" font-weight="630" font-size="18" fill="#173148" text-anchor="end">102</text>
+<rect x="28" y="559" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="584" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32 累加</text>
+<rect x="267" y="570" width="6.73" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">463.3</text>
+<rect x="531" y="570" width="91.63" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.526</text>
+<rect x="803" y="570" width="29.50" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="584" font-weight="630" font-size="18" fill="#173148" text-anchor="end">17</text>
+<rect x="28" y="599" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="624" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">cuDNN 补行</text>
+<rect x="267" y="610" width="4.49" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">309.0</text>
+<rect x="531" y="610" width="91.63" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.526</text>
+<rect x="803" y="610" width="19.09" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">11</text>
+<rect x="28" y="639" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="664" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">补行并关闭 FMA</text>
+<rect x="267" y="650" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="531" y="650" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.3e-6</text>
+<rect x="803" y="650" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<text x="35" y="710" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">相对同批位打包结果，越低越好。各列独立刻度。两种精度使用相同图片。</text>
+<text x="35" y="735" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">* CuPy 的 BF16 基线使用 FP32 神经元。最后一行关闭神经元的乘加融合。</text>
+</g></svg>

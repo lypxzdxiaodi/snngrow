@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" width="1100" height="800" role="img" aria-labelledby="title desc">
+<title id="title">Sharing the gate when packed tiles match</title><desc id="desc">RTX 4090    /    FP32    /    32 × 32    /    3 × 3    /    64 input channels    /    80% firing in each stream</desc>
+<rect width="1100" height="800" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Sharing the gate when packed tiles match</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 4090    /    FP32    /    32 × 32    /    3 × 3    /    64 input channels    /    80% firing in each stream</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Input and backend</text>
+<text x="364" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">N = 64    ·    µs   ↓</text>
+<text x="714" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">N = 128    ·    µs   ↓</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">Two streams   /   stride 1</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">64 output channels</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Identical   ·   P9.15</text>
+<rect x="364" y="182" width="251.86" height="16" rx="3" fill="#73899f"/>
+<text x="689" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">161.8</text>
+<rect x="714" y="182" width="260.00" height="16" rx="3" fill="#73899f"/>
+<text x="1042" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">364.5</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Identical   ·   P9.16</text>
+<rect x="364" y="222" width="230.08" height="16" rx="3" fill="#007b68"/>
+<text x="689" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">147.8</text>
+<rect x="714" y="222" width="238.09" height="16" rx="3" fill="#007b68"/>
+<text x="1042" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">333.8</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">Identical   ·   cuDNN</text>
+<rect x="364" y="262" width="146.10" height="16" rx="3" fill="#3d5f88"/>
+<text x="689" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">93.8</text>
+<rect x="714" y="262" width="131.90" height="16" rx="3" fill="#3d5f88"/>
+<text x="1042" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">184.9</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Independent   ·   P9.15</text>
+<rect x="364" y="302" width="254.52" height="16" rx="3" fill="#73899f"/>
+<text x="689" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">163.5</text>
+<rect x="714" y="302" width="221.61" height="16" rx="3" fill="#73899f"/>
+<text x="1042" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">310.7</text>
+<rect x="28" y="331" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="356" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Independent   ·   P9.16</text>
+<rect x="364" y="342" width="257.00" height="16" rx="3" fill="#007b68"/>
+<text x="689" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">165.1</text>
+<rect x="714" y="342" width="223.24" height="16" rx="3" fill="#007b68"/>
+<text x="1042" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">313.0</text>
+<rect x="28" y="371" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="396" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">Independent   ·   cuDNN</text>
+<rect x="364" y="382" width="148.25" height="16" rx="3" fill="#3d5f88"/>
+<text x="689" y="396" font-weight="630" font-size="18" fill="#173148" text-anchor="end">95.2</text>
+<rect x="714" y="382" width="123.43" height="16" rx="3" fill="#3d5f88"/>
+<text x="1042" y="396" font-weight="630" font-size="18" fill="#173148" text-anchor="end">173.1</text>
+<rect x="28" y="424" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="449" font-weight="690" font-size="18" fill="#173148" text-anchor="start">Three streams   /   stride 2</text>
+<text x="1052" y="449" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">128 output channels</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Identical   ·   P9.15</text>
+<rect x="364" y="476" width="206.17" height="16" rx="3" fill="#73899f"/>
+<text x="689" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">132.4</text>
+<rect x="714" y="476" width="180.15" height="16" rx="3" fill="#73899f"/>
+<text x="1042" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">252.6</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Identical   ·   P9.16</text>
+<rect x="364" y="516" width="186.39" height="16" rx="3" fill="#007b68"/>
+<text x="689" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">119.7</text>
+<rect x="714" y="516" width="162.38" height="16" rx="3" fill="#007b68"/>
+<text x="1042" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">227.7</text>
+<rect x="28" y="545" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="570" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">Identical   ·   cuDNN</text>
+<rect x="364" y="556" width="112.12" height="16" rx="3" fill="#3d5f88"/>
+<text x="689" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">72.0</text>
+<rect x="714" y="556" width="100.06" height="16" rx="3" fill="#3d5f88"/>
+<text x="1042" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">140.3</text>
+<rect x="28" y="585" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="610" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Independent   ·   P9.15</text>
+<rect x="364" y="596" width="206.59" height="16" rx="3" fill="#73899f"/>
+<text x="689" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">132.7</text>
+<rect x="714" y="596" width="179.91" height="16" rx="3" fill="#73899f"/>
+<text x="1042" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">252.3</text>
+<rect x="28" y="625" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="650" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Independent   ·   P9.16</text>
+<rect x="364" y="636" width="209.89" height="16" rx="3" fill="#007b68"/>
+<text x="689" y="650" font-weight="630" font-size="18" fill="#173148" text-anchor="end">134.8</text>
+<rect x="714" y="636" width="182.65" height="16" rx="3" fill="#007b68"/>
+<text x="1042" y="650" font-weight="630" font-size="18" fill="#173148" text-anchor="end">256.1</text>
+<rect x="28" y="665" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="690" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">Independent   ·   cuDNN</text>
+<rect x="364" y="676" width="116.89" height="16" rx="3" fill="#3d5f88"/>
+<text x="689" y="690" font-weight="630" font-size="18" fill="#173148" text-anchor="end">75.1</text>
+<rect x="714" y="676" width="99.32" height="16" rx="3" fill="#3d5f88"/>
+<text x="1042" y="690" font-weight="630" font-size="18" fill="#173148" text-anchor="end">139.3</text>
+<text x="35" y="736" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Each cuDNN input was pre-summed. Identical masks pass the equality test. One unequal bit rejects the shortcut.</text>
+<text x="35" y="761" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">CUDA Event medians over 19 interleaved rounds of three forwards. N combines the time and batch dimensions.</text>
+</g></svg>

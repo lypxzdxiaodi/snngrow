@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-labelledby="title desc">
+<title id="title">Where does the two-stream energy gap come from?</title><desc id="desc">RTX 3090   /   128 frames   /   80% firing   /   64% overlap   /   CUDA Graph replay at 36% target duty</desc>
+<rect width="1100" height="480" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Where does the two-stream energy gap come from?</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   128 frames   /   80% firing   /   64% overlap   /   CUDA Graph replay at 36% target duty</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Forward</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Active time · µs</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Mean power · W</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Energy per call · mJ</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">Two one-bit inputs</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">SNNGrow</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">59b75e4</text>
+<rect x="267" y="182" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">725.6</text>
+<rect x="531" y="182" width="154.60" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">184.3</text>
+<rect x="803" y="182" width="177.00" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">380.7</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">Current</text>
+<rect x="267" y="222" width="165.28" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">701.4</text>
+<rect x="531" y="222" width="155.28" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">185.1</text>
+<rect x="803" y="222" width="168.52" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">362.5</text>
+<rect x="28" y="264" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="289" font-weight="690" font-size="18" fill="#173148" text-anchor="start">Two floating-point inputs</text>
+<text x="1052" y="289" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">PyTorch / cuDNN</text>
+<rect x="28" y="305" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="330" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">Including sum</text>
+<rect x="267" y="316" width="105.32" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">446.9</text>
+<rect x="531" y="316" width="168.36" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">200.7</text>
+<rect x="803" y="316" width="117.42" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="330" font-weight="630" font-size="18" fill="#173148" text-anchor="end">252.6</text>
+<rect x="28" y="345" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="370" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">Pre-summed</text>
+<rect x="267" y="356" width="77.22" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">327.7</text>
+<rect x="531" y="356" width="179.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">213.4</text>
+<rect x="803" y="356" width="91.99" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="370" font-weight="630" font-size="18" fill="#173148" text-anchor="end">197.9</text>
+<text x="35" y="416" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Separate scales. Time and power use pooled totals. Energy is the median of eight rounds.</text>
+<text x="35" y="441" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">NVML board energy includes pacing. Active time excludes pacing.</text>
+</g></svg>

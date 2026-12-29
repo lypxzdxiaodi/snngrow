@@ -1,0 +1,7 @@
+seed,epoch,mode,median_us,eager_extra_MiB,batches,batch_size,projection_bits_per_batch,rounds,projection_equal,logits_equal
+2026,100,ordered,29910.40039,92,3,32,4194304,12,True,True
+2026,100,single,29726.20869,92,3,32,4194304,12,True,True
+2027,99,ordered,29953.53603,92,3,32,4194304,12,True,True
+2027,99,single,30067.19971,92,3,32,4194304,12,True,True
+2028,94,ordered,29619.20071,92,3,32,4194304,12,True,True
+2028,94,single,29741.96815,92,3,32,4194304,12,True,True

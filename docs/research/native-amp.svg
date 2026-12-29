@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 894" width="1100" height="894" role="img" aria-labelledby="title desc">
+<title id="title">Threshold sensitivity across mixed-precision backends</title><desc id="desc">RTX 3090   /   CIFAR-10 and CIFAR-100   /   FP16 and BF16   /   32 batches per backend   /   Fixed weights</desc>
+<rect width="1100" height="894" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Threshold sensitivity across mixed-precision backends</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090   /   CIFAR-10 and CIFAR-100   /   FP16 and BF16   /   32 batches per backend   /   Fixed weights</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">Dense control</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Flips per million</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Max grad rel. L2</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">Top-1 changes</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">PyTorch</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">512 examples across precision runs</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Native AMP</text>
+<rect x="267" y="182" width="171.00" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">11807.7</text>
+<rect x="531" y="182" width="179.00" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.856</text>
+<rect x="803" y="182" width="177.00" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">112</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32 accumulation</text>
+<rect x="267" y="222" width="1.99" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">137.4</text>
+<rect x="531" y="222" width="86.08" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.412</text>
+<rect x="803" y="222" width="6.32" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">16 × 16 probe</text>
+<rect x="267" y="262" width="0.03" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.9</text>
+<rect x="531" y="262" width="5.66" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.027</text>
+<rect x="803" y="262" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8 × 8 and 16 × 16</text>
+<rect x="267" y="302" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="531" y="302" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.7e-6</text>
+<rect x="803" y="302" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="344" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="369" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SpikingJelly torch</text>
+<text x="1052" y="369" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">512 examples across precision runs</text>
+<rect x="28" y="385" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="410" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Native AMP</text>
+<rect x="267" y="396" width="151.60" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">10468.3</text>
+<rect x="531" y="396" width="173.03" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.828</text>
+<rect x="803" y="396" width="159.62" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="410" font-weight="630" font-size="18" fill="#173148" text-anchor="end">101</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32 accumulation</text>
+<rect x="267" y="436" width="1.99" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">137.4</text>
+<rect x="531" y="436" width="86.08" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.412</text>
+<rect x="803" y="436" width="6.32" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">16 × 16 probe</text>
+<rect x="267" y="476" width="0.03" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.9</text>
+<rect x="531" y="476" width="5.66" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.027</text>
+<rect x="803" y="476" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8 × 8 and 16 × 16</text>
+<rect x="267" y="516" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="531" y="516" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.7e-6</text>
+<rect x="803" y="516" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="558" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="583" font-weight="690" font-size="18" fill="#173148" text-anchor="start">SpikingJelly CuPy</text>
+<text x="1052" y="583" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">512 examples across precision runs</text>
+<rect x="28" y="599" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="624" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">Native AMP *</text>
+<rect x="267" y="610" width="159.75" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">11031.2</text>
+<rect x="531" y="610" width="173.03" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.828</text>
+<rect x="803" y="610" width="167.52" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="624" font-weight="630" font-size="18" fill="#173148" text-anchor="end">106</text>
+<rect x="28" y="639" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="664" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32 accumulation</text>
+<rect x="267" y="650" width="3.09" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">213.5</text>
+<rect x="531" y="650" width="86.08" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.412</text>
+<rect x="803" y="650" width="11.06" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="664" font-weight="630" font-size="18" fill="#173148" text-anchor="end">7</text>
+<rect x="28" y="679" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="704" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">FP32, FMA off</text>
+<rect x="267" y="690" width="1.99" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="704" font-weight="630" font-size="18" fill="#173148" text-anchor="end">137.4</text>
+<rect x="531" y="690" width="86.08" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="704" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.412</text>
+<rect x="803" y="690" width="6.32" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="704" font-weight="630" font-size="18" fill="#173148" text-anchor="end">4</text>
+<rect x="28" y="719" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="744" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">16 × 16 probe</text>
+<rect x="267" y="730" width="0.03" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="744" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.9</text>
+<rect x="531" y="730" width="5.66" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="744" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.027</text>
+<rect x="803" y="730" width="0.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="744" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<rect x="28" y="759" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="784" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">8 × 8 and 16 × 16</text>
+<rect x="267" y="770" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="784" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0.0</text>
+<rect x="531" y="770" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="784" font-weight="630" font-size="18" fill="#173148" text-anchor="end">1.7e-6</text>
+<rect x="803" y="770" width="0.00" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="784" font-weight="630" font-size="18" fill="#173148" text-anchor="end">0</text>
+<text x="35" y="830" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">Lower is better. Compare to the same packed batch. Independent column scales. Each sample runs twice.</text>
+<text x="35" y="855" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">* CuPy uses FP32 cells for BF16. Both probes also disable CuPy neuron FMA.</text>
+</g></svg>

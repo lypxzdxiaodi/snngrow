@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="647" viewBox="0 0 1160 647" role="img" aria-labelledby="title desc">
+<title id="title">三路脉冲，两张计数位面</title><desc id="desc">RTX 3090   /   128 帧   /   32×32   /   每路独立发放 80%   /   六轮中位数   /   细线为整卡能耗范围</desc>
+<g font-family="Segoe UI, Arial, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="1160" height="647" rx="18" fill="#f2f7fa"/>
+<text x="32" y="44" font-size="28" fill="#12344b" font-weight="700" text-anchor="start">三路脉冲，两张计数位面</text>
+<text x="32" y="75" font-size="18" fill="#46647a" font-weight="500" text-anchor="start">RTX 3090   /   128 帧   /   32×32   /   每路独立发放 80%   /   六轮中位数   /   细线为整卡能耗范围</text>
+<rect x="20" y="98" width="1120" height="235" rx="14" fill="#fff"/>
+<text x="41" y="130" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">双路  ·  步长 1  ·  64 → 64</text>
+<text x="335" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">计算时间  ·  µs/次</text>
+<text x="745" y="164" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">整卡能耗  ·  mJ/次</text>
+<text x="42" y="200" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">SNNGrow  ·  122aa8f</text>
+<rect x="335" y="186" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="186" width="271.98" height="15" rx="4" fill="#8097ad"/>
+<text x="637" y="200" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">703.40</text>
+<rect x="745" y="186" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="186" width="245.92" height="15" rx="4" fill="#8097ad"/>
+<path d="M985.26 189v10m0 -5H1026.07m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="200" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">363.39</text>
+<text x="42" y="236" font-size="17" fill="#087e74" font-weight="700" text-anchor="start">SNNGrow  ·  P9.25</text>
+<rect x="335" y="222" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="222" width="271.85" height="15" rx="4" fill="#087e74"/>
+<text x="637" y="236" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">703.06</text>
+<rect x="745" y="222" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="222" width="240.45" height="15" rx="4" fill="#087e74"/>
+<path d="M977.1 225v10m0 -5H989.08m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="236" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">355.30</text>
+<text x="42" y="272" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">现场相加 + cuDNN</text>
+<rect x="335" y="258" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="258" width="173.06" height="15" rx="4" fill="#3372ae"/>
+<text x="637" y="272" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">447.57</text>
+<rect x="745" y="258" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="258" width="167.4" height="15" rx="4" fill="#3372ae"/>
+<path d="M910.54 261v10m0 -5H939.74m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="272" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">247.36</text>
+<text x="42" y="308" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">cuDNN  ·  已求和</text>
+<rect x="335" y="294" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="294" width="126.74" height="15" rx="4" fill="#80599b"/>
+<text x="637" y="308" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">327.78</text>
+<rect x="745" y="294" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="294" width="127.95" height="15" rx="4" fill="#80599b"/>
+<path d="M871.7 297v10m0 -5H874.49m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="308" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">189.07</text>
+<rect x="20" y="345" width="1120" height="235" rx="14" fill="#fff"/>
+<text x="41" y="377" font-size="20" fill="#12344b" font-weight="700" text-anchor="start">三路  ·  步长 2  ·  64 → 128</text>
+<text x="335" y="411" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">计算时间  ·  µs/次</text>
+<text x="745" y="411" font-size="17" fill="#46647a" font-weight="600" text-anchor="start">整卡能耗  ·  mJ/次</text>
+<text x="42" y="447" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">SNNGrow  ·  122aa8f</text>
+<rect x="335" y="433" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="433" width="207.25" height="15" rx="4" fill="#8097ad"/>
+<text x="637" y="447" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">535.99</text>
+<rect x="745" y="433" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="433" width="191.36" height="15" rx="4" fill="#8097ad"/>
+<path d="M926.85 436v10m0 -5H963.81m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="447" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">282.77</text>
+<text x="42" y="483" font-size="17" fill="#087e74" font-weight="700" text-anchor="start">SNNGrow  ·  P9.25</text>
+<rect x="335" y="469" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="469" width="203.7" height="15" rx="4" fill="#087e74"/>
+<text x="637" y="483" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">526.81</text>
+<rect x="745" y="469" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="469" width="187.01" height="15" rx="4" fill="#087e74"/>
+<path d="M930.11 472v10m0 -5H932.38m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="483" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">276.34</text>
+<text x="42" y="519" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">现场相加 + cuDNN</text>
+<rect x="335" y="505" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="505" width="209.82" height="15" rx="4" fill="#3372ae"/>
+<text x="637" y="519" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">542.65</text>
+<rect x="745" y="505" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="505" width="177.16" height="15" rx="4" fill="#3372ae"/>
+<path d="M919.26 508v10m0 -5H947.02m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="519" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">261.78</text>
+<text x="42" y="555" font-size="17" fill="#12344b" font-weight="500" text-anchor="start">cuDNN  ·  已求和</text>
+<rect x="335" y="541" width="290" height="15" rx="4" fill="#edf2f6"/>
+<rect x="335" y="541" width="115.8" height="15" rx="4" fill="#80599b"/>
+<text x="637" y="555" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">299.48</text>
+<rect x="745" y="541" width="291" height="15" rx="4" fill="#edf2f6"/>
+<rect x="745" y="541" width="113.67" height="15" rx="4" fill="#80599b"/>
+<path d="M849.69 544v10m0 -5H868.45m0 -5v10" fill="none" stroke="#12344b" stroke-width="2"/>
+<text x="1048" y="555" font-size="17" fill="#12344b" font-weight="600" text-anchor="start">167.97</text>
+<text x="34" y="625" font-size="17" fill="#46647a" font-weight="500" text-anchor="start">FP32，关闭 TF32。提前准备各路输入。整卡能耗计入 36% 占空比下的等待时间。</text>
+</g>
+</svg>

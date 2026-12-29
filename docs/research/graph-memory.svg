@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 410" width="1100" height="410" role="img" aria-labelledby="title desc">
+<title id="title">Training graph memory   /   20 paired updates</title><desc id="desc">RTX 4090   ·   T = 4, B = 32   ·   Captured SGD, saved convolution currents   ·   Lower is better</desc>
+<rect width="1100" height="410" rx="18" fill="#f5f8fb"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif" fill="#132d44">
+<text x="32" y="44" font-weight="720" font-size="27" fill="#173148" text-anchor="start">Training graph memory   /   20 paired updates</text>
+<text x="32" y="74" font-weight="440" font-size="17" fill="#49627a" text-anchor="start">RTX 4090   ·   T = 4, B = 32   ·   Captured SGD, saved convolution currents   ·   Lower is better</text>
+<text x="343" y="119" font-weight="700" font-size="18" fill="#173148" text-anchor="start">Graph pool (MiB) ↓</text>
+<text x="724" y="119" font-weight="700" font-size="18" fill="#173148" text-anchor="start">Step time (ms) ↓</text>
+<rect x="22" y="136" width="1056" height="101" rx="12" fill="#ffffff"/>
+<text x="43" y="180" font-weight="720" font-size="22" fill="#173148" text-anchor="start">CIFAR-10</text>
+<text x="43" y="206" font-weight="500" font-size="15" fill="#587085" text-anchor="start">IF   /   FP32</text>
+<text x="215" y="173" font-weight="520" font-size="17" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="343" y="156" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="156" width="200.51" height="20" rx="5" fill="#8297b2"/>
+<text x="633" y="173" font-weight="540" font-size="17" fill="#173148" text-anchor="start">678</text>
+<rect x="724" y="156" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="156" width="231.93" height="20" rx="5" fill="#8297b2"/>
+<text x="991" y="173" font-weight="540" font-size="17" fill="#173148" text-anchor="start">20.01</text>
+<text x="215" y="213" font-weight="750" font-size="17" fill="#173148" text-anchor="start">Current</text>
+<rect x="343" y="196" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="196" width="125.4" height="20" rx="5" fill="#00806e"/>
+<text x="633" y="213" font-weight="740" font-size="17" fill="#173148" text-anchor="start">424</text>
+<rect x="724" y="196" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="196" width="233.09" height="20" rx="5" fill="#00806e"/>
+<text x="991" y="213" font-weight="740" font-size="17" fill="#173148" text-anchor="start">20.11</text>
+<rect x="22" y="247" width="1056" height="101" rx="12" fill="#ffffff"/>
+<text x="43" y="291" font-weight="720" font-size="22" fill="#173148" text-anchor="start">CIFAR-100</text>
+<text x="43" y="317" font-weight="500" font-size="15" fill="#587085" text-anchor="start">PLIF   /   BF16</text>
+<text x="215" y="284" font-weight="520" font-size="17" fill="#173148" text-anchor="start">P9.13</text>
+<rect x="343" y="267" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="267" width="269.13" height="20" rx="5" fill="#8297b2"/>
+<text x="633" y="284" font-weight="540" font-size="17" fill="#173148" text-anchor="start">910</text>
+<rect x="724" y="267" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="267" width="222.08" height="20" rx="5" fill="#8297b2"/>
+<text x="991" y="284" font-weight="540" font-size="17" fill="#173148" text-anchor="start">19.16</text>
+<text x="215" y="324" font-weight="750" font-size="17" fill="#173148" text-anchor="start">Current</text>
+<rect x="343" y="307" width="278" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="343" y="307" width="136.04" height="20" rx="5" fill="#00806e"/>
+<text x="633" y="324" font-weight="740" font-size="17" fill="#173148" text-anchor="start">460</text>
+<rect x="724" y="307" width="255" height="20" rx="5" fill="#ecf1f6"/>
+<rect x="724" y="307" width="227.76" height="20" rx="5" fill="#00806e"/>
+<text x="991" y="324" font-weight="740" font-size="17" fill="#173148" text-anchor="start">19.65</text>
+<text x="33" y="388" font-weight="460" font-size="16" fill="#536c80" text-anchor="start">Graph pool sizes exclude other allocations. Replay time includes the update.</text>
+</g></svg>

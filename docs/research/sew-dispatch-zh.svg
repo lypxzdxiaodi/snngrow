@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="532" viewBox="0 0 1160 532">
+<title>窗口更小，跳过得更多，耗时却更长</title><desc>种子 2026 验证集首批   /   3 × 3，步长 2   /   三路实际发放率 15.52%、4.48%、2.22%</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="532.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="500.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">窗口更小，跳过得更多，耗时却更长</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">种子 2026 验证集首批   /   3 × 3，步长 2   /   三路实际发放率 15.52%、4.48%、2.22%</text>
+<text x="42" y="149" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">输出窗口</text>
+<text x="210" y="149" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">全零占比  ·  %</text>
+<text x="525" y="149" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">事件耗时  ·  µs</text>
+<text x="850" y="149" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">活跃发射率  ·  %</text>
+<rect x="43.0" y="165.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="42" y="208" font-size="22" fill="#12344b" font-weight="600" text-anchor="start">4 × 16</text>
+<rect x="210.0" y="192.0" width="186.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="210.0" y="192.0" width="109.0" height="18.0" rx="4" fill="#087e74"/>
+<text x="482" y="208" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">11.72</text>
+<rect x="525.0" y="192.0" width="186.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="525.0" y="192.0" width="134.3" height="18.0" rx="4" fill="#087e74"/>
+<text x="797" y="208" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">144.38</text>
+<rect x="850.0" y="192.0" width="186.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="850.0" y="192.0" width="159.0" height="18.0" rx="4" fill="#087e74"/>
+<text x="1122" y="208" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">85.47</text>
+<text x="42" y="267" font-size="22" fill="#12344b" font-weight="600" text-anchor="start">2 × 16</text>
+<rect x="210.0" y="251.0" width="186.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="210.0" y="251.0" width="138.9" height="18.0" rx="4" fill="#b45821"/>
+<text x="482" y="267" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">14.94</text>
+<rect x="525.0" y="251.0" width="186.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="525.0" y="251.0" width="158.2" height="18.0" rx="4" fill="#b45821"/>
+<text x="797" y="267" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">170.11</text>
+<rect x="850.0" y="251.0" width="186.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="850.0" y="251.0" width="129.9" height="18.0" rx="4" fill="#b45821"/>
+<text x="1122" y="267" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">69.84</text>
+<rect x="43.0" y="298.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="42" y="335" font-size="21" fill="#12344b" font-weight="600" text-anchor="start">线程束指令数  ·  百万条</text>
+<text x="42" y="375" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">34f77c6</text>
+<rect x="42.0" y="395.0" width="161.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="42.0" y="395.0" width="151.7" height="18.0" rx="4" fill="#72899d"/>
+<text x="272" y="411" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">146.0</text>
+<text x="310" y="375" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">P9.26</text>
+<rect x="310.0" y="395.0" width="161.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="310.0" y="395.0" width="122.3" height="18.0" rx="4" fill="#087e74"/>
+<text x="540" y="411" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">117.7</text>
+<text x="578" y="375" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">Counted</text>
+<rect x="578.0" y="395.0" width="161.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="578.0" y="395.0" width="117.4" height="18.0" rx="4" fill="#296ba5"/>
+<text x="808" y="411" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">113.0</text>
+<text x="846" y="375" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">cuDNN</text>
+<rect x="846.0" y="395.0" width="161.0" height="18.0" rx="4" fill="#ebf1f5"/>
+<rect x="846.0" y="395.0" width="94.4" height="18.0" rx="4" fill="#80599b"/>
+<text x="1076" y="411" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">90.9</text>
+<text x="42" y="457" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">上图对照两个使用相同活跃掩码的实验内核。每个配置随机交错计时 21 轮。</text>
+<text x="42" y="487" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">下图为 Nsight Compute 热缓存主内核计数。两版 ordered 实际执行的 FP32 加法均为 5.093 亿次。</text>
+</g></svg>

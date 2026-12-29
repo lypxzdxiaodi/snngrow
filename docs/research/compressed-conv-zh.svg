@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 720" width="1100" height="720" role="img" aria-labelledby="title desc">
+<title id="title">两路 80% 发放时，直读能省下多少？</title><desc id="desc">RTX 3090 · 128 帧 · 64 → 64 通道 · 32×32 · 3×3 · FP32 · 每项六轮中位数</desc>
+<rect width="1100" height="720" rx="18" fill="#f5f8fb"/>
+<g font-family="Microsoft YaHei,PingFang SC,system-ui,Arial,sans-serif">
+<text x="32" y="43" font-weight="720" font-size="27" fill="#173148" text-anchor="start">两路 80% 发放时，直读能省下多少？</text>
+<text x="32" y="74" font-weight="480" font-size="17" fill="#49627a" text-anchor="start">RTX 3090 · 128 帧 · 64 → 64 通道 · 32×32 · 3×3 · FP32 · 每项六轮中位数</text>
+<text x="44" y="112" font-weight="640" font-size="16" fill="#49627a" text-anchor="start">输入与路径</text>
+<text x="267" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">活跃时间（微秒）</text>
+<text x="531" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">整卡能耗（mJ/次）</text>
+<text x="803" y="112" font-weight="670" font-size="17" fill="#173148" text-anchor="start">窗口均功率（W）</text>
+<rect x="28" y="130" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="155" font-weight="690" font-size="18" fill="#173148" text-anchor="start">独立发放</text>
+<text x="1052" y="155" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">约 64% 的位置同时发放</text>
+<rect x="28" y="171" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="196" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">cuDNN · 已求和</text>
+<rect x="267" y="182" width="75.64" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">327.4</text>
+<rect x="531" y="182" width="91.22" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">189.9</text>
+<rect x="803" y="182" width="177.00" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="196" font-weight="630" font-size="18" fill="#173148" text-anchor="end">205.3</text>
+<rect x="28" y="211" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="236" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原始双路</text>
+<rect x="267" y="222" width="162.04" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">701.5</text>
+<rect x="531" y="222" width="170.55" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">355.1</text>
+<rect x="803" y="222" width="154.95" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="236" font-weight="630" font-size="18" fill="#173148" text-anchor="end">179.7</text>
+<rect x="28" y="251" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="276" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">先解码再卷积</text>
+<rect x="267" y="262" width="166.36" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">720.2</text>
+<rect x="531" y="262" width="174.50" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">363.3</text>
+<rect x="803" y="262" width="154.38" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="276" font-weight="630" font-size="18" fill="#173148" text-anchor="end">179.1</text>
+<rect x="28" y="291" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="316" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">压缩计数直读</text>
+<rect x="267" y="302" width="167.40" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">724.7</text>
+<rect x="531" y="302" width="179.00" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">372.7</text>
+<rect x="803" y="302" width="156.99" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="316" font-weight="630" font-size="18" fill="#173148" text-anchor="end">182.1</text>
+<rect x="28" y="331" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="356" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">编码 + 直读</text>
+<rect x="267" y="342" width="171.00" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">740.3</text>
+<rect x="531" y="342" width="174.72" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">363.8</text>
+<rect x="803" y="342" width="149.65" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="356" font-weight="630" font-size="18" fill="#173148" text-anchor="end">173.6</text>
+<rect x="28" y="384" width="1044.00" height="38" rx="3" fill="#e1ebf5"/>
+<text x="44" y="409" font-weight="690" font-size="18" fill="#173148" text-anchor="start">逐位相同</text>
+<text x="1052" y="409" font-weight="520" font-size="16" fill="#49627a" text-anchor="end">约 80% 的位置同时发放</text>
+<rect x="28" y="425" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="450" font-weight="650" font-size="17" fill="#3d5f88" text-anchor="start">cuDNN · 已求和</text>
+<rect x="267" y="436" width="75.77" height="16" rx="3" fill="#3d5f88"/>
+<text x="506" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">328.0</text>
+<rect x="531" y="436" width="89.92" height="16" rx="3" fill="#3d5f88"/>
+<text x="778" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">187.2</text>
+<rect x="803" y="436" width="173.53" height="16" rx="3" fill="#3d5f88"/>
+<text x="1048" y="450" font-weight="630" font-size="18" fill="#173148" text-anchor="end">201.3</text>
+<rect x="28" y="465" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="490" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">原始双路</text>
+<rect x="267" y="476" width="156.44" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">677.2</text>
+<rect x="531" y="476" width="160.48" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">334.1</text>
+<rect x="803" y="476" width="150.22" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="490" font-weight="630" font-size="18" fill="#173148" text-anchor="end">174.2</text>
+<rect x="28" y="505" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="530" font-weight="650" font-size="17" fill="#73899f" text-anchor="start">先解码再卷积</text>
+<rect x="267" y="516" width="160.31" height="16" rx="3" fill="#73899f"/>
+<text x="506" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">694.0</text>
+<rect x="531" y="516" width="160.12" height="16" rx="3" fill="#73899f"/>
+<text x="778" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">333.4</text>
+<rect x="803" y="516" width="146.25" height="16" rx="3" fill="#73899f"/>
+<text x="1048" y="530" font-weight="630" font-size="18" fill="#173148" text-anchor="end">169.6</text>
+<rect x="28" y="545" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="570" font-weight="650" font-size="17" fill="#007b68" text-anchor="start">压缩计数直读</text>
+<rect x="267" y="556" width="159.41" height="16" rx="3" fill="#007b68"/>
+<text x="506" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">690.1</text>
+<rect x="531" y="556" width="159.18" height="16" rx="3" fill="#007b68"/>
+<text x="778" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">331.4</text>
+<rect x="803" y="556" width="146.07" height="16" rx="3" fill="#007b68"/>
+<text x="1048" y="570" font-weight="630" font-size="18" fill="#173148" text-anchor="end">169.4</text>
+<rect x="28" y="585" width="1044.00" height="37" rx="3" fill="#fff"/>
+<text x="44" y="610" font-weight="650" font-size="17" fill="#ac5b22" text-anchor="start">编码 + 直读</text>
+<rect x="267" y="596" width="163.09" height="16" rx="3" fill="#ac5b22"/>
+<text x="506" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">706.0</text>
+<rect x="531" y="596" width="170.13" height="16" rx="3" fill="#ac5b22"/>
+<text x="778" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">354.2</text>
+<rect x="803" y="596" width="152.80" height="16" rx="3" fill="#ac5b22"/>
+<text x="1048" y="610" font-weight="630" font-size="18" fill="#173148" text-anchor="end">177.2</text>
+<text x="35" y="656" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">直读的前向增量显存为 32 MiB，先解码为 34 MiB。仅最后一行计入编码。</text>
+<text x="35" y="681" font-weight="490" font-size="16" fill="#49627a" text-anchor="start">CUDA Graph 限载至 36%，NVML 统计整卡能耗，含空闲时段。直读与解码的能耗范围重叠。</text>
+</g></svg>

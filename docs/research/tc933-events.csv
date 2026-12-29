@@ -1,0 +1,7 @@
+seed,dtype,epoch,cells,batches,batch,time_steps,spike_decisions,mismatches,exact_logits
+2026,fp16,100,20,2,32,4,157286400,0,True
+2026,bf16,100,20,2,32,4,157286400,0,True
+2027,fp16,100,20,2,32,4,157286400,0,True
+2027,bf16,100,20,2,32,4,157286400,0,True
+2028,fp16,100,20,2,32,4,157286400,0,True
+2028,bf16,100,20,2,32,4,157286400,0,True

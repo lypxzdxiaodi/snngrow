@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="698" viewBox="0 0 1160 698">
+<title>从同一随机初始化开始训练</title><desc>CIFAR-10  /  每条路径 128 次更新 × 32 张  /  每 16 步取均值  /  仅训练批次</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="698.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="666.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">从同一随机初始化开始训练</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">CIFAR-10  /  每条路径 128 次更新 × 32 张  /  每 16 步取均值  /  仅训练批次</text>
+<rect x="78.0" y="124.0" width="18.0" height="18.0" rx="5" fill="#b45821"/>
+<text x="109" y="140" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">PyTorch / cuDNN</text>
+<rect x="433.0" y="124.0" width="18.0" height="18.0" rx="5" fill="#296ba5"/>
+<text x="464" y="140" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">P9.29 · ordered</text>
+<rect x="788.0" y="124.0" width="18.0" height="18.0" rx="5" fill="#087e74"/>
+<text x="819" y="140" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">P9.29 · IF + BN</text>
+<text x="100" y="188" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">交叉熵</text>
+<rect x="100.0" y="399.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="90" y="405" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">2.15</text>
+<rect x="100.0" y="353.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="90" y="359" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">2.21</text>
+<rect x="100.0" y="307.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="90" y="313" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">2.28</text>
+<rect x="100.0" y="261.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="90" y="267" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">2.34</text>
+<rect x="100.0" y="215.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="90" y="221" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">2.40</text>
+<text x="100" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">16</text>
+<text x="160" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">32</text>
+<text x="220" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">48</text>
+<text x="280" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">64</text>
+<text x="340" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">80</text>
+<text x="400" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">96</text>
+<text x="460" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">112</text>
+<text x="520" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">128</text>
+<path d="M100.0,257.3 L160.0,226.7 L220.0,224.2 L280.0,221.8 L340.0,254.9 L400.0,294.8 L460.0,303.3 L520.0,368.9" fill="none" stroke="#b45821" stroke-width="3"/>
+<rect x="96.0" y="253.3" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="156.0" y="222.7" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="216.0" y="220.2" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="276.0" y="217.8" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="336.0" y="250.9" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="396.0" y="290.8" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="456.0" y="299.3" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="516.0" y="364.9" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<path d="M100.0,256.2 L160.0,223.6 L220.0,224.3 L280.0,221.2 L340.0,261.6 L400.0,297.5 L460.0,294.0 L520.0,355.6" fill="none" stroke="#296ba5" stroke-width="3"/>
+<rect x="96.0" y="252.2" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="156.0" y="219.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="216.0" y="220.3" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="276.0" y="217.2" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="336.0" y="257.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="396.0" y="293.5" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="456.0" y="290.0" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="516.0" y="351.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<path d="M100.0,255.9 L160.0,225.0 L220.0,224.3 L280.0,219.9 L340.0,255.2 L400.0,291.6 L460.0,302.1 L520.0,366.3" fill="none" stroke="#087e74" stroke-width="3"/>
+<rect x="96.0" y="251.9" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="156.0" y="221.0" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="216.0" y="220.3" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="276.0" y="215.9" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="336.0" y="251.2" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="396.0" y="287.6" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="456.0" y="298.1" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="516.0" y="362.3" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<text x="650" y="188" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">训练批次准确率 (%)</text>
+<rect x="650.0" y="399.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="640" y="405" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">5.0</text>
+<rect x="650.0" y="353.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="640" y="359" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">8.8</text>
+<rect x="650.0" y="307.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="640" y="313" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">12.5</text>
+<rect x="650.0" y="261.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="640" y="267" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">16.2</text>
+<rect x="650.0" y="215.0" width="426.0" height="1.0" rx="0" fill="#d4e0ea"/>
+<text x="640" y="221" font-size="16" fill="#475f72" font-weight="400" text-anchor="end">20.0</text>
+<text x="650" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">16</text>
+<text x="710" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">32</text>
+<text x="770" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">48</text>
+<text x="830" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">64</text>
+<text x="890" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">80</text>
+<text x="950" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">96</text>
+<text x="1010" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">112</text>
+<text x="1070" y="429" font-size="16" fill="#475f72" font-weight="400" text-anchor="middle">128</text>
+<path d="M650.0,352.5 L710.0,319.0 L770.0,316.6 L830.0,304.6 L890.0,311.8 L950.0,335.8 L1010.0,259.1 L1070.0,280.6" fill="none" stroke="#b45821" stroke-width="3"/>
+<rect x="646.0" y="348.5" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="706.0" y="315.0" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="766.0" y="312.6" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="826.0" y="300.6" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="886.0" y="307.8" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="946.0" y="331.8" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="1006.0" y="255.1" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<rect x="1066.0" y="276.6" width="8.0" height="8.0" rx="4" fill="#b45821"/>
+<path d="M650.0,362.1 L710.0,314.2 L770.0,333.4 L830.0,328.6 L890.0,304.6 L950.0,328.6 L1010.0,275.9 L1070.0,280.6" fill="none" stroke="#296ba5" stroke-width="3"/>
+<rect x="646.0" y="358.1" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="706.0" y="310.2" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="766.0" y="329.4" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="826.0" y="324.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="886.0" y="300.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="946.0" y="324.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="1006.0" y="271.9" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<rect x="1066.0" y="276.6" width="8.0" height="8.0" rx="4" fill="#296ba5"/>
+<path d="M650.0,342.9 L710.0,331.0 L770.0,319.0 L830.0,331.0 L890.0,311.8 L950.0,338.1 L1010.0,266.3 L1070.0,278.2" fill="none" stroke="#087e74" stroke-width="3"/>
+<rect x="646.0" y="338.9" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="706.0" y="327.0" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="766.0" y="315.0" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="826.0" y="327.0" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="886.0" y="307.8" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="946.0" y="334.1" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="1006.0" y="262.3" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="1066.0" y="274.2" width="8.0" height="8.0" rx="4" fill="#087e74"/>
+<rect x="43.0" y="455.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="53" y="493" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">路径</text>
+<text x="357" y="493" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">有效吞吐（张/秒）</text>
+<text x="603" y="493" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">含等待吞吐（张/秒）</text>
+<text x="862" y="493" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">板卡能耗 mJ/张</text>
+<text x="53" y="531" font-size="20" fill="#b45821" font-weight="600" text-anchor="start">PyTorch / cuDNN</text>
+<text x="483" y="531" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1,317.8</text>
+<text x="728" y="531" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">21.0</text>
+<text x="986" y="531" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">3,223.1</text>
+<text x="53" y="572" font-size="20" fill="#296ba5" font-weight="600" text-anchor="start">P9.29 · ordered</text>
+<text x="483" y="572" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1,841.4</text>
+<text x="728" y="572" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">45.4</text>
+<text x="986" y="572" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1,579.0</text>
+<text x="53" y="613" font-size="20" fill="#087e74" font-weight="600" text-anchor="start">P9.29 · IF + BN</text>
+<text x="483" y="613" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">1,887.0</text>
+<text x="728" y="613" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">24.5</text>
+<text x="986" y="613" font-size="20" fill="#12344b" font-weight="600" text-anchor="end">2,737.9</text>
+<rect x="43.0" y="633.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="53" y="663" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">实际耗时和板卡能耗包含温控等待。曲线只反映训练初期，不能推断验证集精度。</text>
+</g></svg>
