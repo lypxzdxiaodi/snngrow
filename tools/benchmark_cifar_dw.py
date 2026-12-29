@@ -14,7 +14,7 @@ import time
 import torch
 
 
-def measure(before, after, n, side, stride, rate, rounds):
+def measure(before, after, n, side, stride, rate, rounds, kernel=3):
     channels = 2048 // side
     shape = (n, channels, side, side)
     bits = after.pack_cuda(torch.rand(shape, device="cuda") < rate)
@@ -22,7 +22,7 @@ def measure(before, after, n, side, stride, rate, rounds):
 
     def run(module):
         return module.packed_conv2d_dw_cuda(
-            bits, grad, shape, (3, 3), (stride, stride), (1, 1), (1, 1), 1)
+            bits, grad, shape, (kernel, kernel), (stride, stride), (kernel // 2,) * 2, (1, 1), 1)
 
     def check(a, b):
         torch.testing.assert_close(a.view(torch.int32), b.view(torch.int32), rtol=0, atol=0)
@@ -48,7 +48,7 @@ def measure(before, after, n, side, stride, rate, rounds):
             ms = start.elapsed_time(stop)
             elapsed[j].append(ms * 1000 / 3)
             time.sleep(ms * .002)
-    return dict(shape=shape, stride=stride, rate=rate,
+    return dict(shape=shape, kernel=kernel, stride=stride, rate=rate,
                 baseline_us=median(elapsed[0]), current_us=median(elapsed[1]),
                 paired_us=list(zip(*elapsed)))
 
@@ -56,6 +56,8 @@ def measure(before, after, n, side, stride, rate, rounds):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--kernel", type=int, choices=(1, 3), default=3,
+                        help="1 selects stride-two projection shortcuts, 3 selects residual filters")
     parser.add_argument("--rounds", type=int, default=9)
     parser.add_argument("--batches", type=int, nargs="+", default=[128, 256])
     parser.add_argument("--rates", type=float, nargs="+", default=[.1, .8])
@@ -73,12 +75,12 @@ def main(argv=None):
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
         for batch in args.batches:
-            for step in (1, 2):
+            for step in ((2,) if args.kernel == 1 else (1, 2)):
                 for side in (32, 16, 8, 4):
                     if side == 4 and step == 2:
                         continue
                     for rate in args.rates:
-                        row = measure(prior, current, batch, side, step, rate, args.rounds)
+                        row = measure(prior, current, batch, side, step, rate, args.rounds, args.kernel)
                         print(json.dumps(row, allow_nan=False), flush=True)
 
 

@@ -215,13 +215,14 @@ __global__ void spatial(Terms p, const Scalar* __restrict__ w, float* __restrict
     }
 }
 
-// All streams agree on a window if the union equals the intersection.
+// A pair is tied when its union equals its intersection. A triple is
+// tied when its two binary count bits match (00 or 11 at every pixel).
 // A warp owns four adjacent output rows. Include their halo in the
 // comparison so neighbouring warps can dispatch independently.
 template <int S, int Streams, int Size>
 __device__ __forceinline__ unsigned classify_channels(
     const unsigned (&tile)[Streams][Size], unsigned& planes) {
-    static_assert((S == 1 && Streams == 2) || (S == 2 && Streams == 3));
+    static_assert((S == 1 || S == 2) && Streams == 2);
     constexpr int chunk = S == 1 ? 32 : 16;
     constexpr int lines = S == 1 ? 34 : 33;
     static_assert(Size == chunk * lines);
@@ -230,15 +231,16 @@ __device__ __forceinline__ unsigned classify_channels(
     // For pairs a single overlap ballot spans all 32 input channels.
     const int lane = threadIdx.x % 32;
     const int first = (lane % chunk) * lines + (threadIdx.x / 32) * 4 * S;
-    // Select the overlap plane once per lane for the whole stripe.
-    // Both half-warps still compare the union with the intersection.
-    const unsigned* overlap = (S == 2 && lane < 16) ? tile[1] : tile[Streams - 1];
-    unsigned differences = 0, active = 0;
+    unsigned differences = 0, active = 0, all_three = 0;
     #pragma unroll
     for (int r = 0; r < 3 * S + 3; ++r) {
-        const unsigned last = tile[Streams - 1][first + r];
-        differences |= tile[0][first + r] ^ last;
-        active |= overlap[first + r];
+        const unsigned low = tile[0][first + r], high = tile[1][first + r];
+        differences |= low ^ high;
+        active |= high;
+        if constexpr (S == 2) all_three |= low & high;
+    }
+    if constexpr (S == 2) {
+        if (lane >= 16) active = all_three;
     }
     planes = __ballot_sync(0xffffffffu, active != 0);
     return __ballot_sync(0xffffffffu, differences == 0);
@@ -335,7 +337,7 @@ __device__ __forceinline__ void tied_channel(
                 const unsigned tap = 1u << (j * S + s);
                 const unsigned bit = x ? tap << (x - 1) : tap >> 1;
                 #pragma unroll
-                for (int t = 0; t < Streams; ++t) {
+                for (int t = 0; t < (S == 2 ? 3 : 2); ++t) {
                     #pragma unroll
                     for (int q = 0; q < packs; ++q) {
                         const auto f = filter[(q * chunk + c) * taps + r * K + s];
@@ -355,12 +357,15 @@ __device__ __forceinline__ void tied_channel(
 template <int Active>
 __device__ __forceinline__ void add_triple_channel(
     Fragment<16> (&sum)[2], const Fragment<8>* filter,
-    const unsigned (&tile)[3][16 * 33], int c, int y, int x) {
+    const unsigned (&tile)[2][16 * 33], int c, int y, int x) {
     #pragma unroll
     for (int r = 0; r < 3; ++r) {
-        unsigned masks[Active];
-        #pragma unroll
-        for (int t = 0; t < Active; ++t) masks[t] = tile[t][c * 33 + 2 * y + r];
+        // Binary count = parity + 2 * majority. Gate two successive
+        // additions with the same high bit. With no triples in the
+        // stripe, parity | majority and majority suffice for two adds.
+        const int i = c * 33 + 2 * y + r;
+        const unsigned low = tile[0][i], high = tile[1][i];
+        const unsigned first = Active == 2 ? low | high : low;
         #pragma unroll
         for (int s = 0; s < 3; ++s) {
             #pragma unroll
@@ -372,7 +377,7 @@ __device__ __forceinline__ void add_triple_channel(
                     #pragma unroll
                     for (int q = 0; q < 2; ++q) {
                         const auto f = filter[(q * 16 + c) * 9 + r * 3 + s];
-                        add_gated8(&sum[j][q * 8], f, masks[t], bit);
+                        add_gated8(&sum[j][q * 8], f, t == 0 ? first : high, bit);
                     }
                 }
             }
@@ -443,7 +448,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
     // A 1x1 projection reads only the selected rows. Overlapping 3x3
     // windows consume one shared strip instead of one patch per output.
     constexpr int lines = K == 1 ? Height : (Height - 1) * S + K;
-    constexpr int streams = Width == 8 ? 1 : Max;
+    constexpr int streams = Width == 8 ? 1 : (triple ? 2 : Max);
     constexpr int threads = Height * ow / Pixels;
     // Interleave the terms between two eight-output fragments. Sharing
     // selectors across both keeps each gated add group short enough for
@@ -507,9 +512,8 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 tile[1][dst] = masks.y;
             } else if constexpr (full || triple) {
                 const int src = (n * p.ci + base) * Width + i;
-                // The planes encode at least one, two and three active
-                // terms at each bit. All terms add the same weight, so
-                // this preserves each FP32 rounding step in tap order.
+                // Decode directly into shared memory for this filter tile.
+                // Keep the two-plane union/intersection format for pairs.
                 const unsigned left = reinterpret_cast<const uint32_t*>(p.src[0])[src];
                 const unsigned right = reinterpret_cast<const uint32_t*>(p.src[1])[src];
                 const unsigned either = Prepared ? left : left | right;
@@ -517,9 +521,9 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
                 const int dst = (i / Width) * lines + 1 + i % Width;
                 if constexpr (triple) {
                     const unsigned third = reinterpret_cast<const uint32_t*>(p.src[2])[src];
-                    tile[0][dst] = either | third;
+                    // A carry-save adder counts 32 independent triples.
+                    tile[0][dst] = left ^ right ^ third;
                     tile[1][dst] = both | (either & third);
-                    tile[2][dst] = both & third;
                 } else {
                     tile[0][dst] = either;
                     tile[1][dst] = both;
@@ -606,7 +610,7 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             } else {
                 tied = classify_channels<S>(tile, planes);
             }
-            // All channels require every plane and none are tied. Dispatch
+            // All channels reach the maximum count and none are tied. Dispatch
             // once per warp, avoiding two or three tests per input channel.
             // The gates themselves remain exact for every output position.
             if (tied == 0 && planes == 0xffffffffu) {

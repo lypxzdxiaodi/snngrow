@@ -23,6 +23,7 @@ import torch
 import torch.nn.functional as F
 
 from snngrow.experimental import PackedResNet, PackedTrainingGraph
+from snngrow.training._prefetch import batches
 from . import compare_cifar, train_cifar
 from ._board_energy import cool
 from .benchmark_tile_energy import Board
@@ -118,29 +119,29 @@ def _phase(model, name, cfg, loader, rng, opt, board, duty, limit, graph=None):
     torch.cuda.reset_peak_memory_stats()
     initial = board.energy()
     start = time.perf_counter()
-    it = iter(loader)
-    for batch in range(min(len(loader), limit or len(loader))):
-        before = time.perf_counter()
-        images, labels = next(it)
-        load_time = time.perf_counter() - before
-        if graph is None:
-            row, payload = _step(model, name, images, labels, cfg, rng, opt, events)
-        else:
-            row, payload = _graph_step(graph, model, name, images, labels, cfg, rng, opt, events)
-        # Audit the exact training input stream (and labels) across methods.
-        digest.update(payload.cpu().numpy().tobytes())
-        digest.update(labels.numpy().tobytes())
-        del payload
-        row["active"] = time.perf_counter() - before
-        row["load"] = load_time
-        rows.append(row)
-        temp = board.sample()
-        if (batch + 1) % 100 == 0:
-            print(name, "train" if training else "eval", batch + 1, temp, flush=True)
-        time.sleep(row["active"] * (1 / duty - 1))
-        # The driver guard also rejects new compute clients on every poll.
-        if temp >= 73:
-            cool(board)
+    with batches(loader, limit or None, cfg.async_prefetch) as it:
+        for batch in range(min(len(loader), limit or len(loader))):
+            before = time.perf_counter()
+            images, labels, host_labels = next(it)
+            load_time = time.perf_counter() - before
+            if graph is None:
+                row, payload = _step(model, name, images, labels, cfg, rng, opt, events)
+            else:
+                row, payload = _graph_step(graph, model, name, images, labels, cfg, rng, opt, events)
+            # Audit the exact training input stream (and labels) across methods.
+            digest.update(payload.cpu().numpy().tobytes())
+            digest.update(host_labels.numpy().tobytes())
+            del payload
+            row["active"] = time.perf_counter() - before
+            row["load"] = load_time
+            rows.append(row)
+            temp = board.sample()
+            if (batch + 1) % 100 == 0:
+                print(name, "train" if training else "eval", batch + 1, temp, flush=True)
+            time.sleep(row["active"] * (1 / duty - 1))
+            # The driver guard also rejects new compute clients on every poll.
+            if temp >= 73:
+                cool(board)
     elapsed = time.perf_counter() - start
     delta = board.energy() - initial
     board.sample()
@@ -233,6 +234,7 @@ def _check_inputs(results):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, add_help=False, allow_abbrev=False)
+    parser.add_argument("--async-prefetch", action="store_true", help="one ahead on a dedicated CUDA stream")
     parser.add_argument("--cifar-loader", choices=("torchvision", "batch"), default="batch")
     parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--duty", type=float, default=.55)
@@ -254,6 +256,9 @@ def main(argv=None):
             or args.no_training_probe or args.max_eval_batches != 1):
         parser.error("use validation, --eval-batches, training probe and a new .json output")
     cfg.cifar_loader = opts.cifar_loader
+    cfg.async_prefetch = opts.async_prefetch
+    if cfg.async_prefetch and (cfg.workers or cfg.cifar_loader != "batch"):
+        parser.error("async lookahead requires zero workers and the batch loader")
     # Bind independent policy measurements to the same checkpoint without
     # storing its name, path or contents in reports.
     digest = sha256()

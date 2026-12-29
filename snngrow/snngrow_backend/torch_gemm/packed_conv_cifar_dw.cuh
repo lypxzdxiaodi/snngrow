@@ -176,7 +176,7 @@ __global__ void plane8(const uint64_t* __restrict__ bits,
 }
 
 // Fuse the nine independent spatial scans in the generic backward path.
-// On projection layers (K=1), share each dY across four input channels.
+// For K=1 share each dY across four inputs and each bit across four outputs.
 template <int W, int S, int K>
 __global__ void spatial(const uint8_t* __restrict__ bits, const float* __restrict__ grad,
                         float* __restrict__ dw, Conv p) {
@@ -184,7 +184,7 @@ __global__ void spatial(const uint8_t* __restrict__ bits, const float* __restric
     constexpr int pixels = side * side;
     constexpr int step = pixels >= kThreads ? 1 : kThreads / pixels;
     constexpr int inputs = K == 1 ? 4 : 1;
-    constexpr int outputs = K == 3 ? 4 : 1;
+    constexpr int outputs = 4;
     constexpr int taps = inputs * K * K * outputs;
     const int tid = threadIdx.x;
     const int ic = blockIdx.x * inputs, oc = blockIdx.y * outputs;
@@ -228,11 +228,13 @@ __global__ void spatial(const uint8_t* __restrict__ bits, const float* __restric
     if constexpr (taps == 36) {
         fold36(acc, partial[tid / 32], tid % 32);
     } else {
-        #pragma unroll
-        for (int t = 0; t < taps; ++t) {
-            const float reduced = warp_sum(acc[t]);
-            if (tid % 32 == 0) partial[tid / 32][t] = reduced;
-        }
+        // Each even lane owns one projection coefficient. Exchange
+        // partials at distances 16, 8, 4 and 2, then sum neighboring lanes.
+        static_assert(taps == 16);
+        const int lane = tid % 32;
+        float value = fold<8, 16>(acc, lane);
+        value += __shfl_xor_sync(0xffffffffu, value, 1);
+        if (!(lane & 1)) partial[tid / 32][lane / 2] = value;
     }
     __syncthreads();
     if (tid < taps) {
@@ -249,7 +251,7 @@ void downsample(const uint8_t* data, const float* grad, float* dw, Conv p, cudaS
     if (p.kh == 3)
         spatial<W, 2, 3><<<dim3(p.ci, p.co / 4), kThreads, 0, stream>>>(data, grad, dw, p);
     else
-        spatial<W, 2, 1><<<dim3(p.ci / 4, p.co), kThreads, 0, stream>>>(data, grad, dw, p);
+        spatial<W, 2, 1><<<dim3(p.ci / 4, p.co / 4), kThreads, 0, stream>>>(data, grad, dw, p);
 }
 
 // Each lane uses one 4x4 output position throughout the batch. Read one
@@ -270,37 +272,42 @@ __device__ __forceinline__ unsigned window(const uint8_t* bits, int plane, int p
     }
 }
 
-template <int W, int Unroll>
+template <int W, int Unroll, int Inputs = 1>
 __global__ void small(const uint8_t* __restrict__ bits, const float* __restrict__ grad,
                       float* __restrict__ dw, Conv p) {
     using Tile = cutlass::gemm::GemmShape<4, 16, 8>;
     static_assert(kThreads == Tile::kN * Tile::kK && kWarps == 4);
     const int tid = threadIdx.x, lane = tid % 32, pos = tid % Tile::kN;
-    const int ic = blockIdx.x, oc = blockIdx.y * Tile::kM;
-    float acc[36] = {};
+    const int ic = blockIdx.x * Inputs, oc = blockIdx.y * Tile::kM;
+    float acc[Inputs][36] = {};
     #pragma unroll Unroll
     for (int n = tid / Tile::kN; n < p.n; n += Tile::kK) {
-        const unsigned mask = window<W>(bits, n * p.ci + ic, pos);
         float g[Tile::kM];
         #pragma unroll
         for (int o = 0; o < Tile::kM; ++o) g[o] = grad[(n * p.co + oc + o) * Tile::kN + pos];
         #pragma unroll
-        for (int t = 0; t < 9; ++t) {
-            if (mask & (1u << (t / 3 * W + t % 3))) {
-                #pragma unroll
-                for (int o = 0; o < Tile::kM; ++o) acc[o * 9 + t] += g[o];
+        for (int j = 0; j < Inputs; ++j) {
+            const unsigned mask = window<W>(bits, n * p.ci + ic + j, pos);
+            #pragma unroll
+            for (int t = 0; t < 9; ++t) {
+                if (mask & (1u << (t / 3 * W + t % 3))) {
+                    #pragma unroll
+                    for (int o = 0; o < Tile::kM; ++o) acc[j][o * 9 + t] += g[o];
+                }
             }
         }
     }
     // 32 main taps use 31 shuffles. The four remaining taps use three
     // exchanges plus a regular eight-lane reduction for each partition.
-    __shared__ float partial[kWarps][36];
-    fold36(acc, partial[tid / 32], lane);
+    __shared__ float partial[Inputs][kWarps][36];
+    #pragma unroll
+    for (int j = 0; j < Inputs; ++j) fold36(acc[j], partial[j][tid / 32], lane);
     __syncthreads();
-    if (tid < 36) {
-        const float sum = (partial[0][tid] + partial[2][tid]) +
-                          (partial[1][tid] + partial[3][tid]);
-        dw[((oc + tid / 9) * p.ci + ic) * 9 + tid % 9] = sum;
+    if (tid < Inputs * 36) {
+        const int i = tid / 36, t = tid % 36;
+        const float sum = (partial[i][0][t] + partial[i][2][t]) +
+                          (partial[i][1][t] + partial[i][3][t]);
+        dw[((oc + t / 9) * p.ci + ic + i) * 9 + t % 9] = sum;
     }
 }
 
@@ -320,7 +327,7 @@ bool launch(const uint8_t* data, const float* grad, float* dw, Conv p) {
         // short reductions, especially on the larger 4x4 filter grid.
         if (p.w == 4) {
             if (p.n <= 64) small<4, 1><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
-            else small<4, 4><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
+            else small<4, 2, 2><<<dim3(p.ci / 2, p.co / 4), kThreads, 0, stream>>>(data, grad, dw, p);
         } else {
             if (p.n < 64) small<8, 1><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);
             else small<8, 4><<<grid, kThreads, 0, stream>>>(data, grad, dw, p);

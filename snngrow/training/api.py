@@ -32,12 +32,14 @@ def _options(**options):
             continue
         name = key.replace("_", "-")
         if key in ("compact_pool", "training_graph", "deterministic_cudnn", "fp32_readout",
-                   "fake", "calibrate", "download", "eval_only", "test", "reprofile_execution"):
+                   "fake", "calibrate", "download", "eval_only", "test", "reprofile_execution",
+                   "async_prefetch"):
             if not isinstance(value, bool):
                 raise TypeError(f"{key} must be a bool")
             if value:
                 flags.append("--" + name)
-            elif key in ("compact_pool", "training_graph", "deterministic_cudnn", "fp32_readout"):
+            elif key in ("compact_pool", "training_graph", "deterministic_cudnn", "fp32_readout",
+                         "async_prefetch"):
                 flags.append("--no-" + name)
             elif key in ("fake", "calibrate"):
                 # Explicit False must take precedence over a checkpoint default.

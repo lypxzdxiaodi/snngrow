@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from snngrow.training import plan_training_energy
+from snngrow.training import OnlineEnergyScheduler, plan_training_energy
 
 
 def _match(items, reports):
@@ -15,6 +15,8 @@ def _match(items, reports):
             raise ValueError("use --match FIELD=VALUE once per field")
         # Use the recorded type so hashes, GPU names and versions stay strings.
         field = next((r[key] for r in reports if key in r), None)
+        if key == "async_prefetch":
+            field = False  # Legacy reports imply synchronous loading.
         if type(field) in (int, float):
             value = type(field)(value)
         elif isinstance(field, bool):
@@ -45,24 +47,39 @@ def main(argv=None):
     parser.add_argument("--energy-budget-j", type=float, help="largest projected gross joules")
     parser.add_argument("--active-budget-s", type=float, help="largest projected active seconds")
     parser.add_argument("--wall-budget-s", type=float, help="largest projected paced seconds")
+    parser.add_argument("--online-trace", type=Path,
+                        help="JSON list of {current, load_ms, updates} and optional per-window "
+                             "budget caps. Use total load ms and the actual current policy.")
+    parser.add_argument("--confirmations", type=int, help="consecutive online votes (default 2)")
+    parser.add_argument("--min-saving", type=float, help="online energy margin (default .03)")
     parser.add_argument("--output", type=Path)
     opts = parser.parse_args(argv)
     if len({p.resolve() for p in opts.reports}) != len(opts.reports):
         parser.error("provide independent runs, not repeated filenames")
     try:
         reports = [json.loads(p.read_text(encoding="utf-8")) for p in opts.reports]
-        choice = plan_training_energy(reports, expected_steps=opts.expected_steps,
-                                      workload=_match(opts.match, reports),
-                                      max_slowdown=opts.max_slowdown,
-                                      target_load_ms=opts.target_load_ms,
-                                      load_tolerance_ms=opts.load_tolerance_ms,
-                                      expected_validations=opts.expected_validations,
-                                      validation_budget_mib=opts.validation_budget_mib,
-                                      train_budget_mib=opts.train_budget_mib,
-                                      setup_budget_mib=opts.setup_budget_mib,
-                                      energy_budget_j=opts.energy_budget_j,
-                                      active_budget_s=opts.active_budget_s,
-                                      wall_budget_s=opts.wall_budget_s)
+        params = dict(expected_steps=opts.expected_steps, workload=_match(opts.match, reports),
+                      max_slowdown=opts.max_slowdown, load_tolerance_ms=opts.load_tolerance_ms,
+                      expected_validations=opts.expected_validations,
+                      validation_budget_mib=opts.validation_budget_mib,
+                      train_budget_mib=opts.train_budget_mib, setup_budget_mib=opts.setup_budget_mib,
+                      energy_budget_j=opts.energy_budget_j, active_budget_s=opts.active_budget_s,
+                      wall_budget_s=opts.wall_budget_s)
+        extra = {k: v for k, v in vars(opts).items()
+                 if k in ("min_saving", "confirmations") and v is not None}
+        if opts.online_trace is None:
+            if extra:
+                parser.error("--confirmations and --min-saving require --online-trace")
+            choice = plan_training_energy(reports, target_load_ms=opts.target_load_ms, **params)
+        else:
+            if opts.target_load_ms is not None:
+                parser.error("--online-trace supplies its own target loads")
+            trace = json.loads(opts.online_trace.read_text(encoding="utf-8"))
+            if not isinstance(trace, list) or not trace:
+                parser.error("supply a nonempty list of observations")
+            scheduler = OnlineEnergyScheduler(reports, **params, **extra)
+            choice = dict(common_range_ms=scheduler.common_range_ms,
+                          decisions=[scheduler.observe(**row) for row in trace])
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         parser.error(str(error))
     text = json.dumps(choice, indent=2, allow_nan=False)

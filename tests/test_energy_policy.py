@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from snngrow.training import CIFARData, Trainer, plan_training_energy
+from snngrow.training import CIFARData, OnlineEnergyScheduler, Trainer, plan_training_energy
 from tools.plan_training_energy import main
 
 
@@ -517,3 +517,112 @@ def test_collation_consistency(collation, loader, workers):
     rows = [dict(r, collation=collation, cifar_loader=loader, workers=workers) for r in _load_runs()]
     with pytest.raises(ValueError, match="collation"):
         plan_training_energy(rows, expected_steps=4)
+
+
+def test_online_hysteresis_preference_and_actual_current(monkeypatch):
+    import snngrow.training.energy as energy
+
+    rows = _load_runs((.9, 1., 1.1), (.9, 1., 1.1))
+    request = dict(current="saved", load_ms=48., updates=48)
+    plan = plan_training_energy(rows, expected_steps=4, target_load_ms=1.)
+    assert plan["chosen"] == "replay"
+    # No per-window bootstrap, report reparsing or mutation of calibration data.
+    scheduler = OnlineEnergyScheduler(rows, expected_steps=4, min_saving=.25)
+    margin = OnlineEnergyScheduler(rows, expected_steps=4, min_saving=.26)
+    monkeypatch.setattr(energy, "_stability", lambda *a: pytest.fail("bootstrap"))
+    monkeypatch.setattr(energy, "_measurements", lambda *a: pytest.fail("reparse"))
+    rows.clear()
+    assert scheduler.common_range_ms == [.9, 1.1]
+    initial = scheduler.observe(**dict(request, current=None))
+    assert initial["chosen"] == plan["chosen"] and initial["options"] == plan["options"]
+    assert initial["reason"] == "initial"
+    first = scheduler.observe(**request)
+    assert first["reason"] == "pending" and first["preferred"] == "replay"
+    assert first["chosen"] == "saved" and not first["options"]["memory_efficient"]
+    second = scheduler.observe(**request)
+    assert second["reason"] == "switch" and second["votes"] == 2
+    assert second["options"] == plan["options"]
+    assert scheduler.observe(**request)["reason"] == "pending"  # switch not applied
+    assert scheduler.observe(**dict(request, current="replay"))["reason"] == "keep"
+    assert scheduler.observe(**request)["votes"] == 1
+    assert margin.observe(**request)["reason"] == "margin"
+
+
+def test_online_missing_measurement_or_infeasible_budget_resets_votes():
+    rows = _load_runs((1., 1.1), (1., 1.1))
+    schedule = OnlineEnergyScheduler(rows, expected_steps=4)
+    event = dict(current="saved", load_ms=4, updates=4)
+    for extra, reason in ((dict(load_ms=4.8), "unmatched_load"),
+                          (dict(train_budget_mib=7), "over_budget")):
+        assert schedule.observe(**event)["reason"] == "pending"
+        decision = schedule.observe(**dict(event, **extra))
+        assert decision["reason"] == reason and decision["chosen"] is decision["options"] is None
+    assert schedule.observe(**event)["reason"] == "pending"
+    assert schedule.observe(**event, train_budget_mib=10)["reason"] == "budget"
+    assert schedule.observe(**event)["reason"] == "pending"
+    no_overlap = OnlineEnergyScheduler(_load_runs((1., 1.1), (1.2, 1.3)), expected_steps=4)
+    assert no_overlap.common_range_ms is None
+    assert no_overlap.observe(**event)["reason"] == "unmatched_load"
+
+
+def test_online_graph_caps_and_immediate_slowdown():
+    rows = _runs()
+    for report in rows:
+        next(iter(report["results"].values()))[0]["train"]["load_ms"] = 4.
+    load = dict(load_ms=4, updates=4)
+    scheduler = OnlineEnergyScheduler(rows, expected_steps=40, confirmations=8,
+                                      setup_budget_mib=32, min_saving=.9)
+    speed = scheduler.observe(**load, current="saved")
+    assert speed["reason"] == "slowdown" and speed["chosen"] == "graph_sgd"
+    assert speed["projected_J"] == 168.
+    assert scheduler.observe(**load, current="graph_sgd", setup_budget_mib=30)["chosen"] == "saved"
+    tight = OnlineEnergyScheduler(rows, expected_steps=40, setup_budget_mib=31)
+    assert tight.observe(**load, current="graph_sgd", setup_budget_mib=40)["reason"] == "budget"
+    with pytest.raises(ValueError):
+        scheduler.observe(**load, current="saved", validation_budget_mib=10)
+
+
+@pytest.mark.parametrize("args", [
+    dict(confirmations=False), dict(confirmations=0), dict(min_saving=-1),
+    dict(min_saving=1.01), dict(min_saving=float("nan")), dict(load_tolerance_ms=-1),
+])
+def test_invalid_online_calibration(args):
+    with pytest.raises(ValueError):
+        OnlineEnergyScheduler(_load_runs(), expected_steps=4, **args)
+
+
+def test_invalid_online_load():
+    with pytest.raises(ValueError, match="load_ms"):
+        OnlineEnergyScheduler(_runs(), expected_steps=4)
+    schedule = OnlineEnergyScheduler(_load_runs(), expected_steps=4)
+    for invalid in (dict(load_ms=float("inf")), dict(load_ms=-1), dict(updates=0),
+                    dict(updates=True), dict(current="graph_sgd")):
+        with pytest.raises(ValueError):
+            schedule.observe(**dict(dict(load_ms=4, updates=4, current="saved"), **invalid))
+
+
+def test_online_cli_and_prefetch(tmp_path):
+    rows = _load_runs((.95, 1.05), (.95, 1.05))
+    async_rows = [dict(r, async_prefetch=True) for r in rows]
+    with pytest.raises(ValueError, match="async_prefetch"):
+        OnlineEnergyScheduler(rows + async_rows, expected_steps=4)
+    with pytest.raises(ValueError, match="async_prefetch"):
+        plan_training_energy([dict(r, async_prefetch=1) for r in rows], expected_steps=4)
+    files = []
+    for i, report in enumerate(rows + async_rows):
+        path = tmp_path / f"{i}.json"
+        path.write_text(json.dumps(report))
+        files.append(str(path))
+    opts = [*files, "--expected-steps", "4"]
+    trace = tmp_path / "trace.json"
+    trace.write_text(json.dumps([dict(current="saved", updates=4, load_ms=4)] * 3))
+    replay = ["--online-trace", str(trace), "--confirmations", "3", "--min-saving", ".04"]
+    out = tmp_path / "result.json"
+    main([*opts, "--match", "async_prefetch=true", *replay, "--output", str(out)])
+    result = json.loads(out.read_text())
+    assert result["common_range_ms"] == [.95, 1.05]
+    assert [d["reason"] for d in result["decisions"]] == ["pending", "pending", "switch"]
+    assert all(d["options"]["async_prefetch"] for d in result["decisions"])
+    for invalid in (["--confirmations", "1"], [*replay, "--target-load-ms", "1"]):
+        with pytest.raises(SystemExit):
+            main([*opts, *invalid])

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Offline execution selection for matched, paced FP32 CIFAR benchmarks."""
+"""Offline and online execution selection for matched, paced FP32 CIFAR benchmarks."""
 from hashlib import sha256
 import math
 import random
@@ -48,6 +48,9 @@ def _fingerprint(value):
 def _settings(report):
     config = {k: report[k] for k in _SETTINGS}
     _fingerprint(config["source_sha256"])
+    config["async_prefetch"] = report.get("async_prefetch", False)
+    if type(config["async_prefetch"]) is not bool:
+        raise ValueError("invalid async_prefetch")
     for key, values in _CHOICES.items():
         if config[key] not in values:
             raise ValueError(f"invalid benchmark setting {key}")
@@ -164,7 +167,7 @@ class _Probe(NamedTuple):
 
 def _measurements(reports, workload, steps, validations):
     if workload is not None and (not isinstance(workload, dict) or not workload
-                                 or workload.keys() - set(_SETTINGS + _ARCH + ("collation",))):
+                                 or workload.keys() - set(_SETTINGS + _ARCH + ("collation", "async_prefetch"))):
         raise ValueError("match a nonempty subset of benchmark workload fields")
     samples = {k: [] for k in _POLICIES}
     seen = set()
@@ -211,6 +214,14 @@ def _measurements(reports, workload, steps, validations):
     return settings, samples, window
 
 
+class _NoCoverage(ValueError):
+    pass
+
+
+class _NoPolicy(ValueError):
+    pass
+
+
 def _load_window(samples, target, tolerance):
     # Match complete independent launches. Keep every in-window launch for
     # budget checks even when median comparisons need a smaller balanced set.
@@ -226,7 +237,7 @@ def _load_window(samples, target, tolerance):
             if observed is None:
                 raise ValueError(f"{name} needs train.load_ms for every epoch")
             if not observed[0] <= target <= observed[1]:
-                raise ValueError(f"target load {target} ms outside {name} range {observed} ms")
+                raise _NoCoverage(f"target load {target} ms outside {name} range {observed} ms")
             # Account for roundoff at a decimal boundary (e.g. 0.8 - 0.7).
             window = [t for t in trials if abs(t.load_ms - target) <= tolerance
                       or math.isclose(abs(t.load_ms - target), tolerance, rel_tol=1e-12)]
@@ -234,7 +245,7 @@ def _load_window(samples, target, tolerance):
             window.sort(key=lambda t: (abs(t.load_ms - target), t.tie))
             if (len(window) < 2 or not any(t.load_ms <= target for t in window)
                     or not any(t.load_ms >= target for t in window)):
-                raise ValueError(f"{name} needs >=2 trials spanning {target} ms "
+                raise _NoCoverage(f"{name} needs >=2 trials spanning {target} ms "
                                  f"within the load window +/-{tolerance} ms")
         windows[name] = window
         profiles[name] = dict(trials=len(trials), observed_range_ms=observed, in_window=len(window))
@@ -346,22 +357,48 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
         _positive(load_tolerance_ms, zero=True)
     elif load_tolerance_ms is not None:
         raise ValueError("load_tolerance_ms requires target_load_ms")
+    _positive(max_slowdown, zero=True)
+    limits = _limits(expected_validations, train_budget_mib, setup_budget_mib,
+                     validation_budget_mib, energy_budget_j, active_budget_s, wall_budget_s)
+    settings, raw, window = _calibrate(reports, workload, expected_steps, expected_validations)
+    return _score(settings, raw, window, expected_steps, expected_validations, max_slowdown,
+                  limits, target_load_ms, load_tolerance_ms, bootstrap=True)
+
+
+def _limits(expected_validations, train_budget_mib=None, setup_budget_mib=None,
+            validation_budget_mib=None, energy_budget_j=None, active_budget_s=None,
+            wall_budget_s=None):
     _count(expected_validations, 0)
     if not expected_validations and validation_budget_mib is not None:
         raise ValueError("validation budget requires a positive expected_validations")
-    _positive(max_slowdown, zero=True)
     limits = dict(energy_J=energy_budget_j, active_seconds=active_budget_s,
                   wall_seconds=wall_budget_s, train_mib=train_budget_mib, setup_mib=setup_budget_mib,
                   validation_mib=validation_budget_mib)
     for budget in limits.values():
         if budget is not None:
             _positive(budget)
+    return limits
+
+
+def _calibrate(reports, workload, expected_steps, expected_validations):
     try:
-        settings, raw, window = _measurements(reports, workload, expected_steps, expected_validations)
-        samples, support, count, load = _load_window(raw, target_load_ms, load_tolerance_ms)
+        return _measurements(reports, workload, expected_steps, expected_validations)
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError(f"incomplete or invalid benchmark reports: {exc}") from exc
 
+
+def _options(policy, settings):
+    graph = policy == "graph_sgd"
+    options = dict(graph_policy="sgd" if graph else "eager", compact_pool=graph,
+                   memory_efficient=policy == "replay", cifar_loader=settings["cifar_loader"])
+    if settings["async_prefetch"]:
+        options["async_prefetch"] = True
+    return options
+
+
+def _score(settings, raw, window, expected_steps, expected_validations, max_slowdown,
+           limits, target, tolerance, *, bootstrap):
+    samples, support, count, load = _load_window(raw, target, tolerance)
     predictions, eligible = {}, []
     for name, rows in samples.items():
         energy, active, wall, train, setup, validation = zip(*support[name])
@@ -380,17 +417,113 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
             eligible.append(name)
     if not eligible:
         violations = {k: p["exceeded"] for k, p in predictions.items()}
-        raise ValueError(f"no measured policy fits budgets: {violations}")
+        raise _NoPolicy(f"no measured policy fits budgets: {violations}")
     scores = {k: (predictions[k]["energy_J"], predictions[k]["active_seconds"]) for k in eligible}
     best, shortlist = _choose(scores, max_slowdown)
-    graph = best == "graph_sgd"
     low, high = predictions[best]["range_J"]
     overlap = [k for k in eligible if k != best and predictions[k]["range_J"][0] <= high
                and predictions[k]["range_J"][1] >= low]
     return dict(chosen=best, trials=count, expected_steps=expected_steps, candidates=predictions,
                 expected_validations=expected_validations, validation_window=window,
                 pareto=_pareto(predictions, eligible), energy_overlap=overlap,
-                load=load, shortlist=shortlist, stability=_stability(samples, eligible, max_slowdown),
+                load=load, shortlist=shortlist,
+                stability=_stability(samples, eligible, max_slowdown) if bootstrap else None,
                 measured_workload=settings, max_slowdown=max_slowdown, budgets=limits,
-                options=dict(graph_policy="sgd" if graph else "eager", compact_pool=graph,
-                             memory_efficient=best == "replay", cifar_loader=settings["cifar_loader"]))
+                options=_options(best, settings))
+
+
+class OnlineEnergyScheduler:
+    """Recommend Trainer options at boundaries between independent training runs.
+
+    Calibrate once with the same reports and projection arguments as
+    plan_training_energy (no target_load_ms). Pass actual, non-overlapping
+    training windows to observe. Sum blocking loads in milliseconds, including
+    only completed updates. Use a window representative of the probes.
+
+    Recommendations price one cold start per run including graph setup.
+    Callers start the next Trainer themselves and report the actual current
+    policy on every observation. This does not switch a live optimizer, reuse
+    graph pools, or model teardown costs. No bootstrap runs on this path.
+    """
+
+    def __init__(self, reports, *, expected_steps, workload=None, expected_validations=0,
+                 load_tolerance_ms=None, max_slowdown=.03, confirmations=2, min_saving=.03,
+                 **budgets):
+        self._confirmations = _count(confirmations)
+        if _positive(min_saving, zero=True) > 1:
+            raise ValueError("min_saving must be a fraction in [0, 1]")
+        self._saving = min_saving
+        self._tolerance = (None if load_tolerance_ms is None
+                           else _positive(load_tolerance_ms, zero=True))
+        self._slowdown = _positive(max_slowdown, zero=True)
+        self._limits = _limits(expected_validations, **budgets)
+        self._steps = _count(expected_steps)
+        self._validations = expected_validations
+        self._settings, self._raw, self._window = _calibrate(
+            reports, workload, expected_steps, expected_validations)
+        if any(t.load_ms is None for trials in self._raw.values() for t in trials):
+            raise ValueError("need train.load_ms for every epoch")
+        self._pending = None
+        self._count = 0
+
+    @property
+    def common_range_ms(self):
+        """Outer support shared by all policies. Local gaps may remain."""
+        ranges = [[t.load_ms for t in trials] for trials in self._raw.values()]
+        lo, hi = max(map(min, ranges)), min(map(max, ranges))
+        return [lo, hi] if lo <= hi else None
+
+    def observe(self, *, current, load_ms, updates, **budgets):
+        """Return a decision for one observation and optional tighter budgets.
+
+        A cold start, hard budget violation, or speed violation skips hysteresis.
+        Otherwise require consecutive votes and a minimum fractional energy
+        saving. Pass current=None for a cold start. Unsupported loads and
+        infeasible budgets reset votes and return chosen=None, options=None.
+        Per-observation limits expire immediately and cannot relax global caps.
+        """
+        if current is not None and current not in self._raw:
+            raise ValueError("current must identify a calibrated policy or be None")
+        target = _positive(load_ms, zero=True) / _count(updates)
+        radius = .1 * target if self._tolerance is None else self._tolerance
+        limits = _limits(self._validations, **budgets)
+        for key, cap in self._limits.items():
+            if cap is not None:
+                limits[key] = cap if limits[key] is None else min(cap, limits[key])
+        event = dict(current=current, target_load_ms=target, load_tolerance_ms=radius,
+                     budgets=limits, chosen=None, options=None, votes=0, preferred=None)
+        try:
+            plan = _score(self._settings, self._raw, self._window, self._steps, self._validations,
+                          self._slowdown, limits, target, radius, bootstrap=False)
+        except (_NoCoverage, _NoPolicy) as error:
+            self._pending, self._count = None, 0
+            return dict(event, reason="unmatched_load" if isinstance(error, _NoCoverage)
+                        else "over_budget", detail=str(error))
+
+        best, rows = plan["chosen"], plan["candidates"]
+        event.update(preferred=best, trials=plan["trials"], shortlist=plan["shortlist"],
+                     preferred_J=rows[best]["energy_J"])
+        choice = best
+        if current is None:
+            reason = "initial"
+        elif rows[current]["exceeded"]:
+            reason = "budget"
+        elif current not in plan["shortlist"]:
+            reason = "slowdown"
+        elif best == current:
+            reason = "keep"
+        elif rows[best]["energy_J"] > (1 - self._saving) * rows[current]["energy_J"]:
+            reason, choice = "margin", current
+        else:
+            pair = (current, best)
+            self._count = self._count + 1 if self._pending == pair else 1
+            self._pending = pair
+            event["votes"] = self._count
+            if self._count < self._confirmations:
+                reason, choice = "pending", current
+            else:
+                reason = "switch"
+        if reason != "pending":
+            self._pending, self._count = None, 0
+        return dict(event, reason=reason, chosen=choice, projected_J=rows[choice]["energy_J"],
+                    options=_options(choice, self._settings))

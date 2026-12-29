@@ -91,6 +91,10 @@ def summarize(reports):
     settings, expected, methods = None, None, {}
     for report in reports:
         config = {k: report[k] for k in _SETTINGS}
+        if not isinstance(report.get("async_prefetch", False), bool):
+            raise ValueError("invalid async_prefetch setting")
+        if report.get("async_prefetch"):
+            config["async_prefetch"] = True
         if "collation" in report:
             config["collation"] = report["collation"]
         if settings is None:

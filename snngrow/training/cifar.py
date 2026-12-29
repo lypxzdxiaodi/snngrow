@@ -19,7 +19,6 @@ import tempfile
 import time
 import warnings
 from datetime import datetime
-from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +31,7 @@ from snngrow.experimental.encoding import encode_rate, encode_latency
 from snngrow.experimental.training_schedule import (
     _ExecutionMonitor, _payback, _probe_limit, _reuse_or_defer,
 )
+from ._prefetch import batches as _batches
 from .registry import (_DEPTH, _RegisteredClassifier, _build_custom, _custom, _custom_config,
                        _custom_forward, _custom_state, _graph_safe, _load_custom, list_models)
 
@@ -43,7 +43,7 @@ _CONFIG = ("dataset", "fake", "model", "profile", "neuron", "cnf", "steps", "bn_
            "seed", "validation_seed", "workers", "device", "memory_efficient", "add_backend",
            "calibrate", "memory_budget_mib", "max_train_batches", "max_eval_batches", "val_size",
            "training_graph", "deterministic_cudnn", "graph_policy", "compact_pool", "numeric_policy",
-           "fp32_readout", "cifar_loader", "amp_scale")
+           "fp32_readout", "cifar_loader", "amp_scale", "async_prefetch")
 
 
 def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
@@ -70,6 +70,8 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
     p.add_argument("--stop-after", type=int, help="pause after this many epochs in this invocation")
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--workers", type=int, default=0)
+    p.add_argument("--async-prefetch", action=argparse.BooleanOptionalAction, default=False,
+                   help="overlap the next pinned CIFAR batch and CUDA transfer with this step")
     p.add_argument("--cifar-loader", choices=("batch", "torchvision"), default="batch",
                    help="batch byte collation or per-image torchvision transforms")
     p.add_argument("--lr", type=float, default=.1)
@@ -125,7 +127,7 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
             # Existing checkpoints keep their original arithmetic on resume.
             p.set_defaults(numeric_policy="guarded")
         if initial.eval_only and initial.device == "cpu":
-            p.set_defaults(amp="off")
+            p.set_defaults(amp="off", async_prefetch=False)
     if overrides:
         p.set_defaults(**overrides)
     a = p.parse_args(argv)
@@ -196,6 +198,9 @@ def _arguments(argv, *, parser=argparse.ArgumentParser, overrides=None):
                 "max_eval_batches", "memory_budget_mib"):
         if getattr(a, key) is not None and getattr(a, key) < 1:
             p.error(f"--{key.replace('_', '-')} must be positive")
+    if a.async_prefetch and (a.device != "cuda" or a.workers or a.fake or
+                             a.cifar_loader != "batch" or _custom(a.model)):
+        p.error("async_prefetch needs a built-in CUDA model and real CIFAR batch data with zero workers")
     if a.workers < 0 or not 0 <= a.seed < 2**32:
         p.error("workers must be nonnegative and seed must fit uint32")
     if not all(math.isfinite(v) for v in (a.lr, a.momentum, a.weight_decay)) or (
@@ -432,8 +437,10 @@ def _epoch(a, model, loader, encoder, *, optimizer=None, scaler=None, calibrate=
     total = torch.zeros(3, dtype=torch.float64, device=a.device)
     samples, batches, graph_batches, captured_steps, calibration = 0, 0, 0, 0, None
     start = time.perf_counter()
-    with torch.set_grad_enabled(training):
-        for images, labels in islice(loader, limit):
+    defer = calibrate or (training and training_graph is not None)
+    with torch.set_grad_enabled(training), _batches(
+            loader, limit, getattr(a, "async_prefetch", False), defer_first=defer) as inputs:
+        for images, labels, _ in inputs:
             _wait_for_cooling()
             x = _encode(a, images.to(a.device, non_blocking=True), encoder)
             y = labels.to(a.device, non_blocking=True)
