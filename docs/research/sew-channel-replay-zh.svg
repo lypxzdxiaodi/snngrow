@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="537" viewBox="0 0 1160 537">
+<title>只重算接近 IF 阈值的输出通道</title><desc>3 个检查点 × 10 批   /   与按序 FP32 比较   /   图中所有重算设置均无脉冲翻转</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="537.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="505.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">只重算接近 IF 阈值的输出通道</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">3 个检查点 × 10 批   /   与按序 FP32 比较   /   图中所有重算设置均无脉冲翻转</text>
+<text x="53" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">重算方式</text>
+<text x="319" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">重算的等价卷积工作量</text>
+<text x="744" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">滤波器占比</text>
+<text x="920" y="145" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">最大梯度相对 L2</text>
+<rect x="43.0" y="162.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="53" y="204" font-size="20" fill="#72899d" font-weight="600" text-anchor="start">整层 · 3e−6</text>
+<rect x="319.0" y="188.0" width="266.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="319.0" y="188.0" width="197.8" height="17.0" rx="3" fill="#72899d"/>
+<text x="678" y="204" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">74.35%</text>
+<text x="831" y="204" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">—</text>
+<text x="1070" y="204" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.23e-06</text>
+<text x="53" y="248" font-size="20" fill="#087e74" font-weight="600" text-anchor="start">按通道 · 3e−6</text>
+<rect x="319.0" y="232.0" width="266.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="319.0" y="232.0" width="6.5" height="17.0" rx="3" fill="#087e74"/>
+<text x="678" y="248" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">2.46%</text>
+<text x="831" y="248" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.26%</text>
+<text x="1070" y="248" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.26e-06</text>
+<text x="158" y="292" font-size="20" fill="#296ba5" font-weight="600" text-anchor="start">1e−5</text>
+<rect x="319.0" y="276.0" width="266.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="319.0" y="276.0" width="17.9" height="17.0" rx="3" fill="#296ba5"/>
+<text x="678" y="292" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">6.74%</text>
+<text x="831" y="292" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">3.32%</text>
+<text x="1070" y="292" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.26e-06</text>
+<text x="158" y="336" font-size="20" fill="#296ba5" font-weight="600" text-anchor="start">3e−5</text>
+<rect x="319.0" y="320.0" width="266.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="319.0" y="320.0" width="39.0" height="17.0" rx="3" fill="#296ba5"/>
+<text x="678" y="336" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">14.65%</text>
+<text x="831" y="336" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">7.16%</text>
+<text x="1070" y="336" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.25e-06</text>
+<text x="158" y="380" font-size="20" fill="#296ba5" font-weight="600" text-anchor="start">1e−4</text>
+<rect x="319.0" y="364.0" width="266.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="319.0" y="364.0" width="81.3" height="17.0" rx="3" fill="#296ba5"/>
+<text x="678" y="380" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">30.58%</text>
+<text x="831" y="380" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">15.37%</text>
+<text x="1070" y="380" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.21e-06</text>
+<text x="158" y="424" font-size="20" fill="#296ba5" font-weight="600" text-anchor="start">3e−4</text>
+<rect x="319.0" y="408.0" width="266.0" height="17.0" rx="4" fill="#e0e9f1"/>
+<rect x="319.0" y="408.0" width="131.7" height="17.0" rx="3" fill="#296ba5"/>
+<text x="678" y="424" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">49.52%</text>
+<text x="831" y="424" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">27.50%</text>
+<text x="1070" y="424" font-size="19" fill="#12344b" font-weight="600" text-anchor="end">1.15e-06</text>
+<rect x="43.0" y="452.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="53" y="483" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">按稠密卷积乘加规模加权，含填充和对齐开销。重算占比不能直接换算成时间。</text>
+<text x="53" y="510" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">诊断工具仍需运行稠密筛查，默认训练路径保持脉冲位打包。</text>
+</g></svg>

@@ -75,13 +75,15 @@ def _verify(expected, actual):
         raise AssertionError("captured update differs from eager replay")
 
 
-def _window(base, name, batches, cfg, args, board, verify):
+def _capture_update(base, name, batches, cfg, args, board, verify, check_graph=None):
     gc.collect()
     torch.cuda.synchronize()
     torch.cuda.empty_cache()
     cool(board)
     empty = torch.cuda.memory_allocated()
     model = _model(base, name).cuda()
+    if name == "ifbn":
+        model.fuse_if_bn_backward_(True)
     opt = _optimizer(model, cfg, args.lr)
     x, labels = _input(batches[0], name)
 
@@ -89,6 +91,8 @@ def _window(base, name, batches, cfg, args, board, verify):
         opt.zero_grad(set_to_none=True)
         y = run(model, name, x).mean(0)
         loss = torch.nn.functional.cross_entropy(y, labels)
+        if check_graph is not None and not torch.cuda.is_current_stream_capturing():
+            check_graph(loss)
         loss.backward()
         opt.step()
         return y.detach(), loss.detach()
@@ -126,6 +130,12 @@ def _window(base, name, batches, cfg, args, board, verify):
         stream.synchronize()
     torch.cuda.current_stream().wait_stream(stream)
     memory = _memory(empty, ready, eager, captured)
+    return model, opt, x, labels, graph, y, ce, memory, expected
+
+
+def _window(base, name, batches, cfg, args, board, verify):
+    model, opt, x, labels, graph, y, ce, memory, expected = _capture_update(
+        base, name, batches, cfg, args, board, verify)
     # The staging queue is measured separately from single-batch peaks.
     data = [_input(pair, name) for pair in batches]
     torch.cuda.synchronize()

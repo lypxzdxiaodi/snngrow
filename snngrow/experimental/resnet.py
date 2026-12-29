@@ -276,6 +276,26 @@ class PackedResNet(nn.Module):
             if isinstance(module, PackedConv2d):
                 nn.init.kaiming_normal_(module.weight, mode="fan_out", nonlinearity="relu")
 
+    def fuse_if_bn_backward_(self, enabled=True):
+        """Opt into the two-kernel IF/BN VJP for saved training activations.
+
+        Applies to native training BatchNorm (bn_mode="torch" or "stats")
+        on four-step CUDA FP32 IF sequences, batch <= 32, 16x16 or 32x32.
+        Forward spikes are unchanged. Backward reduction order differs.
+        Other layers keep their original path. Set before graph capture,
+        and recalibrate after switching. The policy is outside state_dict.
+        """
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a bool")
+        if (enabled != getattr(self, "fused_if_bn_backward", False)
+                and (self._plans or self._active_schedule is not None)):
+            self.clear_schedule_()
+        self.fused_if_bn_backward = enabled
+        for unit in self.modules():
+            if isinstance(unit, PackedConvBNNeuron):
+                unit.fused_if_bn_backward = enabled
+        return self
+
     def calibrate_(self, sample, *, memory_budget_bytes=None, repeats=3, guard_samples=(),
                    numeric_policy="exact"):
         """Measure candidates on a private training copy. Synchronizes CUDA.

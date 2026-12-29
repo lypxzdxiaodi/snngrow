@@ -323,3 +323,35 @@ std::vector<at::Tensor> temporal_backward_cuda(
     if (need_offset) db = channel_sum(db, p);
     return {dx, dp, dw, da, db};
 }
+
+#include "packed_if_bn.cuh"
+
+std::vector<at::Tensor> if_bn_backward_cuda(
+    const at::Tensor& current, const at::Tensor& voltage, const at::Tensor& bits,
+    const at::Tensor& ds, const at::Tensor& mean, const at::Tensor& inv,
+    const at::Tensor& gamma, double threshold, std::optional<double> reset,
+    double alpha, bool detach_reset) {
+    const auto p = config(current, false, threshold, reset);
+    TORCH_CHECK(p.steps == 4 && current.dim() == 5 && current.size(1) > 0 &&
+                current.size(1) <= 32 && current.size(3) == current.size(4) &&
+                (current.size(3) == 16 || current.size(3) == 32) &&
+                current.numel() <= INT32_MAX, "expected four steps, 1..32 samples, 16x16 or 32x32");
+    TORCH_CHECK(std::isfinite(float(alpha)) && float(alpha) > 0, "invalid surrogate alpha");
+    const c10::cuda::CUDAGuard guard(current.device());
+    const auto x = current.resolve_neg().contiguous();
+    const auto u = operand(x, voltage, x.sizes()), g = operand(x, ds, x.sizes());
+    const auto mu = operand(x, mean, {p.channels}), r = operand(x, inv, {p.channels});
+    const auto a = operand(x, gamma, {p.channels});
+    const auto b = snngrow_temporal::identity_bytes(x, &bits);
+    TORCH_CHECK(!(reinterpret_cast<uintptr_t>(b.data_ptr<uint8_t>()) % alignof(unsigned)),
+                "expected aligned packed IF decisions");
+    const auto n = x.size(1), tiles = p.spatial / snngrow_if_bn::tile;
+    auto partial = at::empty({p.channels, n, tiles, 2}, x.options());
+    auto dx = at::empty_like(x), dg = at::empty_like(a), db = at::empty_like(a);
+    auto launch = tiles == 1 ? snngrow_if_bn::launch<1> : snngrow_if_bn::launch<4>;
+    launch(ptr(x), ptr(u), reinterpret_cast<const unsigned*>(b.data_ptr<uint8_t>()),
+           ptr(g), ptr(mu), ptr(r), ptr(a), reinterpret_cast<float2*>(ptr(partial)),
+           ptr(dx), ptr(dg), ptr(db), n, p.channels, float(alpha), p.threshold, p.rest,
+           p.hard, detach_reset, c10::cuda::getCurrentCUDAStream());
+    return {dx, dg, db};
+}

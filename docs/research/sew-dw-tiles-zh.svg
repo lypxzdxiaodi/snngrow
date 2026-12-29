@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="544" viewBox="0 0 1160 544">
+<title>3×3 权重梯度   /   在哪些形状上更快？</title><desc>RTX 4090   ·   FP32   ·   128 帧   ·   19 轮   ·   时间越短越好，加速比越大越好</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="544.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="512.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">3×3 权重梯度   /   在哪些形状上更快？</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">RTX 4090   ·   FP32   ·   128 帧   ·   19 轮   ·   时间越短越好，加速比越大越好</text>
+<text x="50" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">输入 / 步长</text>
+<text x="333" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">发放率 17%   ·   µs</text>
+<text x="760" y="144" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">cuDNN 耗时 / P9.29 耗时</text>
+<text x="378" y="183" font-size="18" fill="#475f72" font-weight="600" text-anchor="middle">P9.28</text>
+<text x="501" y="183" font-size="18" fill="#475f72" font-weight="600" text-anchor="middle">P9.29</text>
+<text x="627" y="183" font-size="18" fill="#475f72" font-weight="600" text-anchor="middle">cuDNN</text>
+<text x="778" y="183" font-size="18" fill="#475f72" font-weight="600" text-anchor="middle">3%</text>
+<text x="910" y="183" font-size="18" fill="#475f72" font-weight="600" text-anchor="middle">17%</text>
+<text x="1042" y="183" font-size="18" fill="#475f72" font-weight="600" text-anchor="middle">80%</text>
+<rect x="43.0" y="198.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="50" y="237" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">8×8  ·  256→512  /  2</text>
+<text x="378" y="237" font-size="20" fill="#475f72" font-weight="600" text-anchor="middle">447.6</text>
+<text x="501" y="237" font-size="20" fill="#087e74" font-weight="600" text-anchor="middle">279.4</text>
+<text x="627" y="237" font-size="20" fill="#12344b" font-weight="600" text-anchor="middle">183.0</text>
+<rect x="721.0" y="211.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="778" y="237" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.78×</text>
+<rect x="853.0" y="211.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="910" y="237" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.66×</text>
+<rect x="985.0" y="211.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="1042" y="237" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.63×</text>
+<text x="50" y="286" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">16×16  ·  128→256  /  2</text>
+<text x="378" y="286" font-size="20" fill="#475f72" font-weight="600" text-anchor="middle">312.8</text>
+<text x="501" y="286" font-size="20" fill="#087e74" font-weight="600" text-anchor="middle">257.9</text>
+<text x="627" y="286" font-size="20" fill="#12344b" font-weight="600" text-anchor="middle">222.8</text>
+<rect x="721.0" y="260.0" width="114.0" height="36.0" rx="5" fill="#e8eef2"/>
+<text x="778" y="286" font-size="20" fill="#475f72" font-weight="700" text-anchor="middle">1.01×</text>
+<rect x="853.0" y="260.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="910" y="286" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.86×</text>
+<rect x="985.0" y="260.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="1042" y="286" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.82×</text>
+<text x="50" y="335" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">32×32  ·  64→128  /  2</text>
+<text x="378" y="335" font-size="20" fill="#475f72" font-weight="600" text-anchor="middle">298.5</text>
+<text x="501" y="335" font-size="20" fill="#087e74" font-weight="600" text-anchor="middle">255.6</text>
+<text x="627" y="335" font-size="20" fill="#12344b" font-weight="600" text-anchor="middle">264.7</text>
+<rect x="721.0" y="309.0" width="114.0" height="36.0" rx="5" fill="#dcf3ed"/>
+<text x="778" y="335" font-size="20" fill="#087e74" font-weight="700" text-anchor="middle">1.22×</text>
+<rect x="853.0" y="309.0" width="114.0" height="36.0" rx="5" fill="#dcf3ed"/>
+<text x="910" y="335" font-size="20" fill="#087e74" font-weight="700" text-anchor="middle">1.04×</text>
+<rect x="985.0" y="309.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="1042" y="335" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.98×</text>
+<text x="50" y="384" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">8×8  ·  256→256  /  1</text>
+<text x="378" y="384" font-size="20" fill="#475f72" font-weight="600" text-anchor="middle">539.4</text>
+<text x="501" y="384" font-size="20" fill="#087e74" font-weight="600" text-anchor="middle">432.1</text>
+<text x="627" y="384" font-size="20" fill="#12344b" font-weight="600" text-anchor="middle">297.3</text>
+<rect x="721.0" y="358.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="778" y="384" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.91×</text>
+<rect x="853.0" y="358.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="910" y="384" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.69×</text>
+<rect x="985.0" y="358.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="1042" y="384" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.62×</text>
+<text x="50" y="433" font-size="20" fill="#12344b" font-weight="600" text-anchor="start">16×16  ·  128→128  /  1</text>
+<text x="378" y="433" font-size="20" fill="#475f72" font-weight="600" text-anchor="middle">519.6</text>
+<text x="501" y="433" font-size="20" fill="#087e74" font-weight="600" text-anchor="middle">426.1</text>
+<text x="627" y="433" font-size="20" fill="#12344b" font-weight="600" text-anchor="middle">427.8</text>
+<rect x="721.0" y="407.0" width="114.0" height="36.0" rx="5" fill="#dcf3ed"/>
+<text x="778" y="433" font-size="20" fill="#087e74" font-weight="700" text-anchor="middle">1.24×</text>
+<rect x="853.0" y="407.0" width="114.0" height="36.0" rx="5" fill="#e8eef2"/>
+<text x="910" y="433" font-size="20" fill="#475f72" font-weight="700" text-anchor="middle">1.00×</text>
+<rect x="985.0" y="407.0" width="114.0" height="36.0" rx="5" fill="#fceade"/>
+<text x="1042" y="433" font-size="20" fill="#b45821" font-weight="700" text-anchor="middle">0.91×</text>
+<rect x="43.0" y="459.0" width="1074.0" height="1.0" rx="0" fill="#dbe6ed"/>
+<text x="50" y="493" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">前三行三路，后两行双路。cuDNN 使用提前求和的稠密输入，位打包路径计入窗口整理时间。</text>
+</g></svg>

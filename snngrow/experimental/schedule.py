@@ -33,6 +33,8 @@ def _signature(net):
             net.memory_efficient, net.add_backend, str(net.stem.conv.weight.dtype)]
     if isinstance(net.fc, FP32Readout):
         model.append("fp32_readout")
+    if getattr(net, "fused_if_bn_backward", False):
+        model.append("fused_if_bn_backward")
     return model if net.bn_mode == "fused" else model + [net.bn_mode]
 
 

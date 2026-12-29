@@ -8,6 +8,7 @@ from torch.utils.checkpoint import checkpoint
 
 from ._backend import cuda_extension, use_cuda
 from .conv import PackedConv2d
+from . import _if_bn
 from .linear import _as_packed
 from .neurons import PackedIFCell, PackedPLIFCell
 from .packed import PackedSpikes
@@ -79,6 +80,7 @@ class PackedConvBNNeuron(nn.Module):
         if bn_mode not in ("fused", "torch", "stats"):
             raise ValueError("bn_mode must be 'fused', 'torch' or 'stats'")
         self.bn_mode = bn_mode
+        self.fused_if_bn_backward = False
         self.conv, self.bn, self.cell = conv, bn, cell
         self.memory_efficient = memory_efficient
 
@@ -153,6 +155,10 @@ class PackedConvBNNeuron(nn.Module):
 
         def run():
             current = sum_current(x, self.conv, add)[0] if isinstance(x, tuple) else self.conv(x)
+            if (self.fused_if_bn_backward and not tracing and not self.memory_efficient
+                    and identity is None and state is None and self.conv.backend != "reference"
+                    and _if_bn.eligible(current, bn, self.cell)):
+                return _if_bn.apply_if_bn(current, bn, self.cell)
             flat = current.flatten(0, 1)
             if replay.active:
                 # Feed private running buffers to the same training kernel.

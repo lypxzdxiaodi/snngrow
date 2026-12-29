@@ -32,6 +32,8 @@ def _profile(args):
     base = PackedResNet(**cifar._model_config(cfg), backend="cuda")
     base.load_state_dict(state["model"])
     model = _model(base.cuda().train(), "ordered")
+    if args.ifbn:
+        model.fuse_if_bn_backward_()
     packed, _, labels = data[0]
     params = tuple(t for t in model.parameters() if t.requires_grad)
 
@@ -100,11 +102,14 @@ def main(argv=None):
     p.add_argument("--resume", type=Path)
     p.add_argument("--data", type=Path)
     p.add_argument("--micro", action="store_true")
+    p.add_argument("--ifbn", action="store_true")
     p.add_argument("--baseline", type=Path)
     args = p.parse_args(argv)
     if args.micro:
-        if not args.baseline or args.resume or args.data:
+        if not args.baseline or args.resume or args.data or args.ifbn:
             p.error("--micro requires only --baseline")
+    elif args.ifbn and args.baseline:
+        p.error("--ifbn requires the current extension")
     elif not args.resume or not args.data:
         p.error("profiling requires --resume and --data")
     old = None

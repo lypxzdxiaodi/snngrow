@@ -12,7 +12,7 @@ def resources(text):
     # The anonymous namespace hash changes with the source and compiler.
     for item in re.split(r"(?m)^\s*Function\s+", text)[1:]:
         symbol = item.splitlines()[0]
-        match = re.search(r"(training_tile|pair_tile)I((?:Li\d+E)+)E", symbol)
+        match = re.search(r"(training_tile|pair_tile|build_windows|window_dw)I((?:Li\d+E)+)E", symbol)
         if "packed_terms_dw_cuda" not in symbol or match is None:
             continue
         fields = {k: int(v) for k, v in re.findall(r"(REG|STACK|LOCAL):\s*(\d+)", item)}
@@ -20,7 +20,7 @@ def resources(text):
             raise ValueError("incomplete cuobjdump resource report")
         rows.append(dict(tile=match[1], args=list(map(int, re.findall(r"Li(\d+)E", match[2]))),
                          registers=fields["REG"], stack=fields["STACK"], local=fields["LOCAL"]))
-    if {row["tile"] for row in rows} != {"pair_tile", "training_tile"}:
+    if not {"pair_tile", "training_tile"}.issubset(row["tile"] for row in rows):
         raise ValueError("expected both ADD tile families in a CUDA binary with native code")
     return rows
 

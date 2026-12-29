@@ -19,7 +19,7 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**本轮进展**　[整网训练和反向传播](#backward-928) · [训练与推理融合](#fusion-928) · [阈值翻转](#margin-928)
+**本轮进展**　[对比 cuDNN](#results-929) · [启用 IF-BN 融合](#ifbn-929) · [冷启动训练](#cold-929) · [按通道重算](#channel-929)
 
 **训练实测**　[训练图与整卡能耗](#epoch) · [卷积与反向传播](#partial) · [脉冲传输](#transport) · [混合精度梯度](#readout) · [自定义训练图](#custom)
 
@@ -916,6 +916,112 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
 
 </details>
 
+<a id="results-929"></a>
+
+## P9.29 · 哪些场景快于 cuDNN？
+
+**整网训练**。在单张 RTX 4090 上，启用 IF 与 BN 反向融合的 SEW-ResNet18 ADD 短窗口达到 **2,096 张/秒**，采用 cuDNN 卷积的 PyTorch 参考实现为 **1,340 张/秒**。两者的差异还包括神经元和替代梯度的实现。稠密参考使用 PyTorch 运算实现这些步骤。
+
+**单层卷积**。15 组 3×3 权重梯度对照中，位打包路径有 5 组计时中位数更低，其中 2 组领先不足 1%。发放率达到 80% 时，5 种形状均由 cuDNN 领先。
+
+![不同尺寸和发放率的权重梯度](docs/research/sew-dw-tiles-zh.svg)
+
+在 8×8、步长 2、256 → 512 通道、发放率 17% 下，新 CUDA 路径把耗时从 **447.6 降到 279.4 微秒**。cuDNN 直接使用已求和的稠密输入，耗时 **183.0 微秒**。每路脉冲仍占 1 bit。新内核为每个窗口生成低位和进位两个计数位面，在成对的输入和输出通道间复用，保留同时发放的脉冲次数。15 组结果与旧扩展均逐字节相同，相对 cuDNN 的最大梯度相对 L2 误差低于 9e−7。
+
+专用路径适用于对齐的 128 帧双路或三路 SEW 层。空间边长为 8、16 或 32，输入通道数为 2048 除以边长，输出通道数为输入通道数乘以步长 1 或 2。临时窗口最多占 16 MiB，整理开销已计时。其他形状沿用原调度。
+
+Nsight Compute 2022.3 在真实训练首批的 8×8 三路降采样层测得，权重梯度主内核每线程寄存器从 80 减至 56，长延迟数据依赖停顿从 64.4% 降至 34.2%，SM 吞吐占峰值的比例从 33.6% 升到 80.7%。旧内核耗时 425.2 微秒，窗口整理和新主内核分别为 4.7 和 195.3 微秒。融合后的 16×16 IF 与 BN 局部归约仍占用约 92% 峰值显存带宽。计数器回放与上图随机位流的 CUDA 事件计时分开。
+
+<a id="ifbn-929"></a>
+
+### 启用 IF 与 BatchNorm 反向融合
+
+```python
+from snngrow.experimental import packed_sew_resnet18
+
+model = packed_sew_resnet18(
+    small_stem=True, num_classes=10, add_backend="ordered",
+    bn_mode="torch", memory_efficient=False, backend="cuda"
+).cuda().train()
+model.fuse_if_bn_backward_()
+```
+
+在校准或捕获 CUDA Graph 前启用，开关独立于模型参数字典。用 `model.fuse_if_bn_backward_(False)` 关闭。符合条件的层只做一次原生训练态 BN，沿用其均值和逆标准差。第一个内核合并 IF 逆序递推、替代梯度和 BN 局部归约，第二个内核完成 BN 并复用梯度缓冲。适用于保存激活的 FP32 训练、4 步 IF、批量不超过 32、16×16 或 32×32 特征图。其他配置自动沿用原实现。
+
+![短窗口整网训练](docs/research/sew-burst-zh.svg)
+
+CIFAR-10、批量 32、4 步、确定性 FP32，关闭 TF32。每条路径交替运行 4 个窗口，每次恢复种子 2026 第 100 轮权重并清零动量。每窗口连续执行 4 次 SGD 更新，学习率 0.001，包括设备内输入复制、交叉熵、反向、参数更新和指标计算。吞吐中位数不含准备、图捕获和窗口间散热。短窗口的 NVML 计量额外包含固定的 0.5 秒尾段。两条新版路径的能耗区间有重叠。
+
+整网有 10 个融合节点。首批输出与 BN 缓冲相同，融合后 62 组参数梯度相对未融合的 L2 误差为 1.47e−7。默认按序路径与旧扩展逐位一致。扣除空闲基线，单批即时执行及图捕获的分配峰值均为 741.7 MiB，PyTorch 为 1,471.3 MiB。融合会改变反向归约顺序，因此需显式启用。
+
+<a id="cold-929"></a>
+
+### 温控下从头训练
+
+![冷启动训练损失和准确率](docs/research/sew-cold-zh.svg)
+
+三条路径使用相同的随机初始化和连续 128 个批次，共 4,096 张训练图像。SGD 学习率 0.01，动量 0.9，权重衰减 0.0005。整个过程中保留权重、BN 统计和动量，检查点仅提供配置。每条路径复用一张训练图，计时不含输入准备和图捕获。
+
+每步结束后按 8% 目标占空比限载，并等待卡温恢复。按序、PyTorch、IF-BN 融合依次运行，均从 55°C 开始，峰值不超过 65°C。三条路径的有效吞吐依次为 1,841、1,318、1,887 张/秒。实际耗时为 90、195、167 秒，其中真正执行训练的时间仅 2.22、3.11、2.17 秒。**实际吞吐和整卡能耗主要受散热等待和运行顺序影响**，不能由此推算长期满载性能。
+
+融合路径前 32 步与后 32 步的平均损失从 2.365 下降到 2.238，PyTorch 从 2.363 下降到 2.235，未融合按序从 2.366 下降到 2.251。最后 32 步训练准确率分别为 15.33%、15.53%、14.84%。单种子、不到一个训练轮次的结果只能比较起步趋势，无法判断最终收敛或泛化能力。
+
+<a id="channel-929"></a>
+
+### 从整层重算缩小到输出通道
+
+![按通道重算与梯度误差](docs/research/sew-channel-replay-zh.svg)
+
+诊断工具先用自身的稠密 BN 和复位前膜电位筛查。某个输出通道有位置接近阈值时，才对该通道的全部帧和空间位置做按序位打包卷积，保留 BN 样本间关联。反向统一计算输入梯度和位打包权重梯度。独立审计把选中的通道与整层按序结果对照，参考答案不参与筛选，也不替换任何脉冲。
+
+种子 2026、2027 和 2028 分别使用第 100、99 和 94 轮检查点，每份各 10 批。3e−6 邻域只需重算 144,000 个输出通道中的 **1,809 个**（含补齐）。按稠密卷积规模加权，等价重算量从整层策略的 **74.35% 降到 2.46%**。相对按序参考，PyTorch 原有的 799,561 个脉冲差异与 13 个预测变化均降至 0。最大梯度相对 L2 误差从整层重算的 1.23e−6 略升至 1.26e−6。扩大至 3e−4 后，等价重算量为 49.52%，最大误差降至 1.15e−6。
+
+这组固定权重诊断仍需完整稠密筛查和主机决策。工作量只统计追加卷积，包含对齐和填充，不含审计、筛查或打包。比例不代表实测加速，未用于上面的整网计时。
+
+[算子耗时](docs/research/sew-dw-tiles.csv) · [Nsight 计数器](docs/research/sew-windows-ncu.csv) · [短窗口数据](docs/research/sew-burst.csv) · [学习曲线](docs/research/sew-cold.csv) · [重算与梯度](docs/research/sew-channel-replay.csv)
+
+<details>
+<summary>复现 P9.29</summary>
+
+新旧扩展采用相同的 Linux SM89 构建环境（Python 3.9、PyTorch 2.5.1+cu118、cuDNN 9.1.0），将可信的 `ca32b65` 版扩展放入 `../prior/`。使用可信的 CIFAR-10 SEW-ResNet18 ADD、4 步 IF 完整配置检查点。阈值实验按种子分目录执行。仅暴露一张空闲卡，核对物理 NVML 编号并监测温度，各项之间充分冷却。Nsight Compute 需要性能计数器权限。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_sew_dw --baseline ../prior/snngrow_backend*.so \
+  --device-index 0 --rounds 19 --output dw.json
+python -m tools.benchmark_sew_load --resume best.pt --data ./data \
+  --device-index 0 --steps 4 --windows 4 --start-temp 52 --ifbn \
+  --baseline ../prior/snngrow_backend*.so --output bursts.json
+python -m tools.benchmark_sew_load --resume best.pt --data ./data \
+  --device-index 0 --steps 128 --windows 1 --start-temp 55 --fresh --lr .01 \
+  --chunk 1 --duty .08 --ifbn --output cold.json
+python -m tools.probe_sew_threshold --resume best.pt --data ./data \
+  --device-index 0 --batches 10 --channels --audit-channels --packed-grad \
+  --margin 3e-6 1e-5 3e-5 --output channels.json
+python -m tools.probe_sew_threshold --resume best.pt --data ./data \
+  --device-index 0 --batches 10 --channels --audit-channels --packed-grad \
+  --margin 1e-4 3e-4 --output wide.json
+metrics='gpu__time_duration.sum,sm__throughput.avg.pct_of_peak_sustained_elapsed,sm__warps_active.avg.pct_of_peak_sustained_active,dram__throughput.avg.pct_of_peak_sustained_elapsed,dram__bytes_read.sum,dram__bytes_write.sum,lts__t_sector_hit_rate.pct,smsp__inst_executed.sum,smsp__sass_thread_inst_executed_op_fadd_pred_on.sum,smsp__sass_thread_inst_executed_op_ffma_pred_on.sum,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct,smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct,smsp__issue_active.avg.pct_of_peak_sustained_active,launch__registers_per_thread'
+ncu --clock-control none --cache-control none --profile-from-start no \
+  --kernel-name-base function -k 'regex:.*(build_windows|window_dw).*' \
+  --launch-count 10 --metrics "$metrics" -o windows \
+  python -m tools.profile_sew_backward --resume best.pt --data ./data
+ncu --clock-control none --cache-control none --profile-from-start no \
+  --kernel-name-base function -k 'regex:.*(training_tile|pair_tile).*' \
+  --launch-count 9 --metrics "$metrics" -o previous \
+  python -m tools.profile_sew_backward --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so
+ncu --clock-control none --cache-control none --profile-from-start no \
+  --kernel-name-base function -k 'regex:.*(if_bn_partials|bn_finish).*' \
+  --launch-count 6 --metrics "$metrics" -o fusion \
+  python -m tools.profile_sew_backward --resume best.pt --data ./data --ifbn
+```
+
+</details>
+
+<details>
+<summary>P9.28 · 反向传播、层间融合和阈值诊断</summary>
+
 <a id="backward-928"></a>
 
 ## P9.28 · 一次训练更新快了多少
@@ -992,6 +1098,8 @@ ncu --profile-from-start no --clock-control none --cache-control none \
   --launch-skip 26 --launch-count 8 --metrics "$metrics" -o bn \
   python -m tools.profile_sew_backward --resume best.pt --data ./data
 ```
+
+</details>
 
 </details>
 
@@ -1972,6 +2080,7 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P9.29** · [通过位面复用加速权重梯度](#results-929)，接入 IF-BN 反向融合，按通道重算并实测训练。
 - **P9.28** · [优化反向传播并验证整网 SGD](#backward-928)，对比层间融合和阈值重算。
 - **P9.27** · [按窗口占用调度三路卷积](#transport)，验证单内核推理和整网训练。
 - **P9.26** · [三路全零窗口跳过](#windows-926)、真实发放率回放、硬件计数与局部梯度验证。
@@ -2025,7 +2134,7 @@ with torch.no_grad():
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
 
-在 RTX 4090 上，源码与独立安装的 CUDA wheel 各通过 **2,744 项测试**（Python 3.9、PyTorch 2.5.1+cu118、CUDA Toolkit 11.8、cuDNN 9.1、Triton 3.1）。各跳过 20 项需要多卡、SM86 或可选依赖 SpikingJelly、CuPy 的测试。Linux CPU wheel 通过 888 项、跳过 1,727 项。Windows CPU 通过 885 项、跳过 1,730 项。P9.28 仅使用 RTX 4090 实测，早期图表保留原有软硬件设置。完整测试命令为 `python -m pytest -q tests`。
+在 RTX 4090 上，源码与独立安装的 CUDA wheel 各通过 **2,807 项测试**（Python 3.9、PyTorch 2.5.1+cu118、CUDA Toolkit 11.8、cuDNN 9.1、Triton 3.1）。各跳过 20 项需要多卡、SM86 或可选依赖 SpikingJelly、CuPy 的测试。Linux CPU wheel 通过 914 项、跳过 1,764 项。Windows CPU 通过 911 项、跳过 1,767 项。P9.29 仅使用 RTX 4090 实测，早期图表保留原有软硬件设置。完整测试命令为 `python -m pytest -q tests`。
 
 <a id="cite"></a>
 

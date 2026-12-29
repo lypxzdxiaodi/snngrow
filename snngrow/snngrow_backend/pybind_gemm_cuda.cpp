@@ -86,6 +86,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("packed_batch_norm2d_cuda", &packed_batch_norm2d_cuda);
   m.def("packed_batch_norm2d_backward_cuda", &packed_batch_norm2d_backward_cuda);
   m.def("temporal_forward_cuda", &temporal_forward_cuda);
+  m.def("if_bn_backward_cuda", &if_bn_backward_cuda);
   m.def("temporal_backward_cuda", &temporal_backward_cuda);
   m.def("packed_linear_amp_cuda", &packed_linear_amp_cuda);
   m.def("packed_conv2d_amp_cuda", &packed_conv2d_amp_cuda);

@@ -375,6 +375,75 @@ __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
     store_tile<I, O, taps>(sum, out, p, ic, oc, tid);
 }
 
+// Prepare each padded 3-row window once for all filters. A pair of
+// 32-bit words holds the low and carry planes, including multiplicity 3.
+template <int W, int S>
+__global__ void build_windows(Sources src, uint2* __restrict__ windows, int ci) {
+    constexpr int ow = W / S, vectors = ow * ow / 4, width = 3 * S + 3;
+    constexpr unsigned mask = (1u << width) - 1;
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    const int q = index % (128 * vectors), c = index / (128 * vectors);
+    const int n = q / vectors, pos = q % vectors;
+    const int y = (pos * 4 / ow) * S, x = (pos * 4 % ow) * S;
+    unsigned low = 0, high = 0;
+    #pragma unroll
+    for (int r = 0; r < 3; ++r) {
+        const int row = y + r - 1;
+        if (unsigned(row) >= W) continue;
+        using Row = std::conditional_t<W == 8, uint8_t,
+                      std::conditional_t<W == 16, uint16_t, uint32_t>>;
+        const int idx = (n * ci + c) * W + row;
+        const unsigned a = reinterpret_cast<const Row*>(src.ptr[0])[idx];
+        const unsigned b = reinterpret_cast<const Row*>(src.ptr[1])[idx];
+        const unsigned d = src.terms == 3 ? reinterpret_cast<const Row*>(src.ptr[2])[idx] : 0;
+        unsigned carry;
+        const unsigned bit = add3(a, b, d, carry);
+        low |= (__funnelshift_r(bit << 1, bit >> 31, x) & mask) << (r * width);
+        high |= (__funnelshift_r(carry << 1, carry >> 31, x) & mask) << (r * width);
+    }
+    windows[index] = make_uint2(low, high);
+}
+
+template <int W, int S, int I, int O>
+__global__ void window_dw(const uint2* __restrict__ windows, const Pixels* __restrict__ grad,
+                          float* __restrict__ out, Conv p) {
+    constexpr int ow = W / S, vectors = ow * ow / 4, width = 3 * S + 3;
+    const int ic = blockIdx.x * I, oc = blockIdx.y * O;
+    const int tid = threadIdx.x;
+    // Keep the original 128-lane fold, low before carry, then pixels 0..3.
+    float sum[I * O * 9] = {};
+    #pragma unroll 1
+    for (int q = tid; q < 128 * vectors; q += 128) {
+        Pixels g[O];
+        #pragma unroll
+        for (int o = 0; o < O; ++o)
+            g[o] = grad[((q / vectors) * p.co + oc + o) * vectors + (q % vectors)];
+        #pragma unroll
+        for (int i = 0; i < I; ++i) {
+            const uint2 gates = windows[(ic + i) * (128 * vectors) + q];
+            #pragma unroll
+            for (int l = 0; l < 2; ++l) {
+                const unsigned bits = l ? gates.y : gates.x;
+                if (l && !bits) continue;
+                #pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    #pragma unroll
+                    for (int tap = 0; tap < 9; ++tap) {
+                        const int shift = (tap / 3) * width + tap % 3 + j * S;
+                        if (bits & (1u << shift)) {
+                            #pragma unroll
+                            for (int o = 0; o < O; ++o)
+                                sum[(o * I + i) * 9 + tap] +=
+                                    l ? g[o][j] + g[o][j] : g[o][j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    store_tile<I, O, 9>(sum, out, p, ic, oc, tid);
+}
+
 template <int W, int K, int S>
 void launch_training(Sources src, const float* grad, float* out, Conv p, cudaStream_t stream) {
     // Share dy across two inputs down to 8x8 outputs. A 4x4
@@ -383,6 +452,22 @@ void launch_training(Sources src, const float* grad, float* out, Conv p, cudaStr
     constexpr int outputs = K == 1 ? 4 : 4 / inputs;
     const dim3 grid(p.ci / inputs, p.co / outputs);
     const auto* dy = reinterpret_cast<const Pixels*>(grad);
+    if constexpr (K == 3) {
+        // The channel-major scratch is shared by all filter pairs. Bound
+        // the allocation to the tested SEW stages (at most 16 MiB).
+        if (p.n == 128 && p.ci == 2048 / W && p.co == p.ci * S) {
+            constexpr int vectors = (W / S) * (W / S) / 4;
+            constexpr int ni = 2, no = 2;
+            auto scratch = at::empty({p.ci, 128 * vectors, 2},
+                                     at::device(at::kCUDA).dtype(at::kInt));
+            auto* windows = reinterpret_cast<uint2*>(scratch.data_ptr<int>());
+            build_windows<W, S><<<p.ci * vectors, 128, 0, stream>>>(src, windows, p.ci);
+            C10_CUDA_KERNEL_LAUNCH_CHECK();
+            window_dw<W, S, ni, no><<<dim3(p.ci / ni, p.co / no), 128, 0, stream>>>(
+                windows, dy, out, p);
+            return;
+        }
+    }
     if constexpr (W == 32 && K == 3) {
         if (src.terms == 2)
             pair_tile<inputs, outputs, 2, S><<<grid, 128, 0, stream>>>(src, dy, out, p);

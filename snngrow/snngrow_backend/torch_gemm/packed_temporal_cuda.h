@@ -26,6 +26,12 @@ std::vector<at::Tensor> temporal_backward_cuda(
     std::optional<double> reset, double alpha, bool detach_reset,
     bool need_input, bool need_state, bool need_w, bool need_scale, bool need_offset);
 
+std::vector<at::Tensor> if_bn_backward_cuda(
+    const at::Tensor& current, const at::Tensor& voltage, const at::Tensor& bits,
+    const at::Tensor& ds, const at::Tensor& mean, const at::Tensor& inv,
+    const at::Tensor& gamma, double threshold, std::optional<double> reset,
+    double alpha, bool detach_reset);
+
 #ifdef __CUDACC__
 namespace snngrow_temporal {
 
