@@ -19,7 +19,7 @@ The trainer supports custom packed networks, Spiking ResNet and SEW-ResNet. Acro
 
 FP32 inference shares checkpoints across backends. Memory counts peak PyTorch allocator growth above prepared inputs and weights. [RTX 4090 inference energy](#power) · [Measurement details](#results) · [Development log](#updates) · [Credits and citation](#cite)
 
-**Latest work**　[Adaptive convolution](#transport) · [Single-kernel inference](#one-kernel) · [Training steps](#sew-step)
+**Latest work**　[Training and backward](#backward-928) · [Layer fusion](#fusion-928) · [Threshold flips](#margin-928)
 
 **Training results**　[Training graphs and energy](#epoch) · [Convolution and gradients](#partial) · [Spike transport](#transport) · [Mixed-precision gradients](#readout) · [Custom CUDA Graphs](#custom)
 
@@ -916,6 +916,88 @@ CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
 
 </details>
 
+<a id="backward-928"></a>
+
+## P9.28 · What changed in a training step
+
+**SEW-ResNet18 ADD reached 1,964 images/s with SGD**, up 6.3% from 1,848 on the previous packed extension. The PyTorch reference with cuDNN convolutions reached 1,324. These are short FP32 runs on a single RTX 4090 with CIFAR-10, four IF steps and batch size 32. They measure this network and reference implementation. Individual cuDNN convolutions can still be faster.
+
+![Training throughput, memory and board energy](docs/research/sew-sgd.svg)
+
+Each of four alternating windows starts from the same seed-2026 epoch-100 weights with fresh momentum buffers. Eight updates include a device input copy, cross entropy, backward and SGD (LR 0.001). Active throughput includes metrics and synchronization. It excludes preparation, capture and cooling. NVML energy **includes** cooling at an 8% target duty cycle. Ordered used **582 vs 613 vs 845 mJ/image** for the new extension, prior extension and PyTorch respectively. The window ranges for the two packed versions overlap. These are paced board readings, not sustained power estimates.
+
+One-batch eager peaks subtract idle allocation. Capturing the graph took 741.7 MiB for ordered, 728.3 for prior and 1,471.3 for PyTorch above idle. Recomputing activations reduced capture to 308.9 MiB at 1,638 images/s. Including staged inputs and allocator caches, replay reservations were 1,159 / 1,098 / 1,807 / 716 MiB respectively. Each path matched its own eager first update. Ordered matched prior and recompute bit for bit on first-batch logits, loss, 62 parameter gradients and BN buffers. PyTorch differed on one prediction. This protocol cannot establish convergence.
+
+### Backward kernels
+
+![Paired CUDA event measurements](docs/research/sew-backward.svg)
+
+On a fixed real batch, 24 graph rounds without SGD put backward at **12.26 → 11.28 ms** vs **17.30 ms** for PyTorch. Forward plus backward took 16.46 → 15.47 ms vs 23.10 ms. The chart isolates individual operations on seeded tensors. All six outputs passed byte comparisons. dWeight uses three independently packed streams at 17% density.
+
+* **dInput** at the 8×8 → 4×4 transition uses a cuBLAS SGEMM and ordered spatial sums. Both operands are real gradients or weights. No spikes are expanded. Nsight Compute 2022.3 counted 19.87 billion executed FP32 FMAs in the previous cuDNN kernel vs 2.42 billion in the selected CUTLASS SGEMM. The new path trades temporary columns for speed and adds 13.4 MiB to the measured eager peak. Dispatch is limited to contiguous FP32, 128 frames, 256 → 512 channels, 3×3 stride 2 with padding 1, SM89 and deterministic cuDNN 9.1.0, with benchmarking and TF32 off.
+* **dWeight** skips padding checks for 1×1 and overlaps loads for short rows. The 3×3 kernel stayed flat. A 99.6% L2 hit rate and 68.0% long scoreboard stalls point to dependent loads even when data is cached.
+* **IF backward** preloads four voltages and upstream gradients before the reverse recurrence. At 32×32, instructions fell from 26.5 to 12.1 million, but DRAM throughput was already near 94% of peak. BN backward reached 78%. Counter replay times are separate from the chart.
+
+<a id="fusion-928"></a>
+
+### Two fusion experiments
+
+![Training and inference fusion](docs/research/sew-local-fusion.svg)
+
+Training combines the IF surrogate with BN partial sums, then finishes BN in place in a second kernel. At 16×16 the largest relative L2 error across current, scale and bias gradients was 1.95e−7 or less. A frozen three-stream projection preloads weights across time and skips inactive channels. Its single kernel produced identical packed bytes and saved 16 MiB vs the existing two-stage path, which was still slightly faster. Both experiments remain outside the training defaults and the network results above.
+
+<a id="margin-928"></a>
+
+### Catching threshold flips
+
+![Threshold bands and gradient differences](docs/research/sew-margins.svg)
+
+Small rounding differences can cross an IF threshold, change the reset and alter downstream gradients. The diagnostic screens **its own** PyTorch training voltages. If any site falls within the chosen distance of threshold, it reruns that convolution with ordered packed inputs for the entire batch and sequence. This preserves BN coupling. No reference spikes are injected.
+
+We selected 3e−6 on batches 0–5 of each seed and checked batches 6–9 separately. Across seeds 2026 / 2027 / 2028 (checkpoint epochs 100 / 99 / 94), the 30 batches had **799,561 → 0 spike differences** and **13 → 0 prediction changes** vs ordered. Worst relative gradient L2 fell from 0.504 to 1.23e−6. That required 438 of 600 convolution replays. The hybrid uses dense screening and host decisions, so this is a diagnostic result on fixed weights. Other inputs, weights or dtypes can still flip.
+
+[Training windows](docs/research/sew-sgd.csv) · [Forward and backward](docs/research/sew-phases.csv) · [Kernel timings](docs/research/sew-kernels.csv) · [Nsight counters](docs/research/sew-ncu.csv) · [Per-batch gradients](docs/research/sew-margins.csv)
+
+<details>
+<summary>Reproduce P9.28</summary>
+
+Use a trusted full CIFAR-10 SEW-ResNet18 ADD IF checkpoint at four steps. Expose one idle GPU and check its physical NVML index. Place a compatible build of `8beb65d` in `../prior/`. Fusion needs Linux and nvcc. Profiling needs Nsight Compute permissions. Run the margin probes in a fresh directory per seed, counting only batches 6–9 from the second file. Monitor temperature and cool between groups.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_real_triple --resume best.pt --data ./data \
+  --batch-size 32 --batch-index 0 --device-index 0 --export case.pt
+python -m tools.profile_sew_backward --micro --baseline ../prior/snngrow_backend*.so
+python -m tools.benchmark_sew_fusion --case case.pt --device-index 0 \
+  --rounds 19 --pairs 4 --seconds .55 --duty .08 --output bn.json
+python -m tools.benchmark_single_triple --case case.pt --device-index 0 \
+  --rounds 19 --pairs 4 --seconds .55 --duty .08 --output single.json
+python -m tools.benchmark_sew_graph --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so --device-index 0 \
+  --graph-rounds 24 --duty .08 --output graphs.json
+python -m tools.benchmark_sew_steps --resume best.pt --data ./data \
+  --baseline ../prior/snngrow_backend*.so --device-index 0 \
+  --steps 8 --pairs 4 --duty .08 --replay --output sgd.json
+python -m tools.probe_sew_threshold --resume best.pt --data ./data \
+  --device-index 0 --batches 6 --margin 1e-6 2e-6 3e-6 1e-5 --output margin.json
+python -m tools.probe_sew_threshold --resume best.pt --data ./data \
+  --device-index 0 --batches 10 --margin 3e-6 1e-5 --output check.json
+metrics='gpu__time_duration.sum,sm__throughput.avg.pct_of_peak_sustained_elapsed,sm__warps_active.avg.pct_of_peak_sustained_active,dram__throughput.avg.pct_of_peak_sustained_elapsed,dram__bytes_read.sum,dram__bytes_write.sum,lts__t_sector_hit_rate.pct,smsp__inst_executed.sum,smsp__sass_thread_inst_executed_op_fadd_pred_on.sum,smsp__sass_thread_inst_executed_op_ffma_pred_on.sum,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct,smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct,smsp__issue_active.avg.pct_of_peak_sustained_active,launch__registers_per_thread'
+ncu --profile-from-start no --clock-control none --cache-control none \
+  --kernel-name-base function -k 'regex:.*(training_tile|sew_dx|^Kernel$|dgrad2d_alg1).*' \
+  --launch-count 12 --metrics "$metrics" -o conv python -m tools.profile_sew_backward \
+  --resume best.pt --data ./data
+ncu --profile-from-start no --clock-control none --cache-control none \
+  --kernel-name-base function -k 'regex:.*(bptt_if4|bn_bw_1C11_kernel_new).*' \
+  --launch-skip 26 --launch-count 8 --metrics "$metrics" -o bn \
+  python -m tools.profile_sew_backward --resume best.pt --data ./data
+```
+
+</details>
+
+<details>
+<summary>P9.27 · Adaptive convolution, single-kernel inference and training graphs</summary>
+
 <a id="transport"></a>
 
 ### Adaptive scheduling for three packed streams
@@ -978,6 +1060,8 @@ ncu --clock-control none --cache-control none --profile-from-start no \
   -o triple python -m tools.benchmark_real_triple --case case.pt --device-index 0 \
   --baseline ../prior/snngrow_backend*.so --profile
 ```
+
+</details>
 
 </details>
 
@@ -1888,6 +1972,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 
 ## Development log and numerical limits
 
+- **P9.28** · [Optimize backward and benchmark full SGD updates](#backward-928), layer fusion and threshold replay.
 - **P9.27** · [Schedule three packed streams by occupancy](#transport) and measure single-kernel inference and full training steps.
 - **P9.26** · [Skip empty stripes](#windows-926) and replay real inputs for counter and gradient checks.
 - **P12.12** · Recommend policies for the next run with hysteresis and budget checks.
@@ -1940,7 +2025,7 @@ The original `snngrow.base` package provides LIF neurons, sigmoid surrogate grad
 - **P9.14** · New two- and three-stream tiles matched earlier kernels bitwise across 144 precision and shape cases. The integrated extension passed 12 additional reference comparisons and six small-batch checks.
 - **P9.13** · Completed the six CIFAR training runs and paired inference and backward comparisons above.
 
-On RTX 4090, the source and a separately installed CUDA wheel each passed **2,696 tests** (Python 3.9, PyTorch 2.5.1+cu118, CUDA Toolkit 11.8, cuDNN 9.1, Triton 3.1). Each skipped 20 checks that need multiple GPUs, SM86 or optional SpikingJelly or CuPy packages. The Linux CPU wheel passed 855 and skipped 1,712. Windows CPU checks passed 852 and skipped 1,715. GPU measurements for P9.27 used only RTX 4090. Older charts retain their original hardware and software settings. Run `python -m pytest -q tests` for the suite.
+On RTX 4090, the source and a separately installed CUDA wheel each passed **2,744 tests** (Python 3.9, PyTorch 2.5.1+cu118, CUDA Toolkit 11.8, cuDNN 9.1, Triton 3.1). Each skipped 20 checks that need multiple GPUs, SM86 or optional SpikingJelly or CuPy packages. The Linux CPU wheel passed 888 and skipped 1,727. Windows CPU checks passed 885 and skipped 1,730. GPU measurements for P9.28 used only RTX 4090. Older charts retain their original hardware and software settings. Run `python -m pytest -q tests` for the suite.
 
 <a id="cite"></a>
 

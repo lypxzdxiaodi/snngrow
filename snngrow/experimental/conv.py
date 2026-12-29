@@ -77,11 +77,25 @@ def _reference(data, weight, shape, params, spatial, grad=None):
 
 
 def _input_grad(grad, weight, logical_shape, shape, params, cuda):
-    # dInput has two real-valued operands. Leave spatial filters to PyTorch.
+    # dInput has two real-valued operands, independent of the spike payload.
     if cuda:
         weight = weight.float()
     stride, padding, _, groups = params
-    if (cuda and weight.shape[2:] == (1, 1) and groups == 1 and
+    # Match the tested deterministic cuDNN reduction. Keep other algorithms,
+    # tensor layouts and devices on their original convolution path.
+    if (cuda and groups == 1 and stride == (2, 2) and padding == (1, 1)
+            and params[2] == (1, 1) and tuple(shape) == (128, 256, 8, 8)
+            and weight.shape == (512, 256, 3, 3) and grad.dtype == torch.float32
+            and weight.is_contiguous() and grad.is_contiguous()
+            and not grad.is_neg() and not weight.is_neg()
+            and torch.backends.cudnn.enabled and torch.backends.cudnn.deterministic
+            and not torch.backends.cudnn.benchmark and not torch.backends.cudnn.allow_tf32
+            and not torch.backends.cuda.matmul.allow_tf32
+            and torch.backends.cudnn.version() == 90100
+            and torch.cuda.get_device_capability(grad.device) == (8, 9)
+            and hasattr(cuda_extension(), "sew_dx_8x8_cuda")):
+        dx = cuda_extension().sew_dx_8x8_cuda(grad, weight)
+    elif (cuda and weight.shape[2:] == (1, 1) and groups == 1 and
             padding == (0, 0) and stride == (1, 1)):
         dx = cuda_extension().pointwise_dx_cuda(grad, weight)
     elif (cuda and groups == 1 and stride == (2, 2) and padding == (0, 0)

@@ -119,6 +119,31 @@ __global__ void sequence(const float* x, const float* initial, const float* w,
     }
 }
 
+// Save the four independent voltage and upstream loads before starting
+// the register-only reverse recurrence. The surrogate and reset formulas
+// mirror bptt<false>, including the order of the FP32 operations.
+__global__ void bptt_if4(const float* __restrict__ voltage, const float* __restrict__ ds,
+                         Config p, float alpha, bool detach, float* __restrict__ dx) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= p.frame) return;
+    float u[4], g[4], s[4];
+    #pragma unroll
+    for (int t = 0; t < 4; ++t) {
+        u[t] = voltage[t * p.frame + i];
+        g[t] = ds[t * p.frame + i];
+        s[t] = sigmoid(alpha * (u[t] - p.threshold));
+    }
+    float state_grad = 0.f;
+    #pragma unroll
+    for (int t = 3; t >= 0; --t) {
+        float du = p.hard && u[t] >= p.threshold ? 0.f : state_grad;
+        if (!detach) g[t] += state_grad * (p.hard ? p.rest - u[t] : -p.threshold);
+        du += g[t] * (1.f - s[t]) * s[t] * alpha;
+        dx[t * p.frame + i] = du;
+        state_grad = du;
+    }
+}
+
 // One thread follows an entire neuron in reverse time. Accumulate channel
 // gradients in registers before reducing across batch and spatial positions.
 template <bool Pooled>
@@ -279,7 +304,14 @@ std::vector<at::Tensor> temporal_backward_cuda(
     auto dw = at::empty({need_w ? grid : 0}, v.options());
     auto da = at::empty({need_scale ? p.frame : 0}, v.options());
     auto db = at::empty({need_offset ? p.frame : 0}, v.options());
-    if (grid) {
+    if (grid && p.steps == 4 && p.frame <= 65535LL * threads && !pooled &&
+        !weight.defined() && !a.defined() && !state_grad.defined() &&
+        spike_grad.defined() && need_input && !need_state && !need_w &&
+        !need_scale && !need_offset) {
+        bptt_if4<<<grid, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
+            ptr(v), ptr(spike_grad), p, float(alpha), detach_reset, ptr(dx));
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+    } else if (grid) {
         const auto kernel = pooled ? bptt<true> : bptt<false>;
         kernel<<<grid, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
             ptr(v), ptr(s), ptr(weight), ptr(a), ptr(x), ptr(spike_grad), ptr(state_grad),

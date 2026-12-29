@@ -321,6 +321,10 @@ __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
     const int ic = blockIdx.x * I, oc = blockIdx.y * O;
     const int tid = threadIdx.x;
     float sum[I * O * taps] = {};
+    // A 1x1 projection has no halo. Expose the next vector's loads
+    // only for the shortest rows, without changing the accumulation order.
+    constexpr int unroll_q = W == 8 && K == 1 && S == 2 ? 2 : 1;
+    #pragma unroll unroll_q
     for (int q = tid; q < p.n * vectors; q += 128) {
         const int n = q / vectors, pos = q % vectors;
         const int y = (pos * 4 / ow) * S, x = (pos * 4 % ow) * S;
@@ -332,12 +336,12 @@ __global__ void training_tile(Sources src, const Pixels* __restrict__ grad,
             #pragma unroll
             for (int r = 0; r < K; ++r) {
                 const int row = y + r - K / 2;
-                if (unsigned(row) >= W) continue;
+                if (K != 1 && unsigned(row) >= W) continue;
                 // Each row fits one unsigned load. Use its natural size to
                 // avoid shifting neighboring rows out of the packed word.
                 using Row = std::conditional_t<W == 32, uint32_t,
                             std::conditional_t<W == 16, uint16_t, uint8_t>>;
-                const int idx = (n * p.ci + ic + i) * W + row;
+                const int idx = (n * p.ci + ic + i) * W + (K == 1 ? (row & (W - 1)) : row);
                 const unsigned a = reinterpret_cast<const Row*>(src.ptr[0])[idx];
                 const unsigned b = reinterpret_cast<const Row*>(src.ptr[1])[idx];
                 const unsigned c = Streams == 3

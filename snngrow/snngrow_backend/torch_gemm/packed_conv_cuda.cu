@@ -287,6 +287,53 @@ __global__ void scatter_4x4(const float* __restrict__ compact, float4* __restric
 
 }  // namespace
 
+// The real-valued dInput of the last SEW stride-two transition is a
+// 2304 x 512 times 512 x 2048 SGEMM. Keep [channel,tap,frame,pixel]
+// order through the fold instead of materializing transposed columns.
+namespace {
+__global__ void sew_dx_fold(const float* __restrict__ columns, float2* __restrict__ out) {
+    constexpr int pixels = 128 * 16;
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    const int c = q / pixels, n = (q % pixels) / 16;
+    const int y = (q / 4) % 4, x = q % 4;
+    const float* v = columns + c * 9 * pixels + (q % pixels);
+    const int dst = (n * 256 + c) * 32 + y * 8 + x;
+    // Even positions have just the center tap. Odd positions see two
+    // or four contributions. Visit them in ascending kernel row/column
+    // order, preserving each FP32 rounding step and the bottom/right edge.
+    const float center = v[4 * pixels];
+    float right = x < 3 ? v[3 * pixels + 1] : 0.f;
+    right = __fadd_rn(right, v[5 * pixels]);
+    float bottom = y < 3 ? v[pixels + 4] : 0.f;
+    bottom = __fadd_rn(bottom, v[7 * pixels]);
+    float corner = x < 3 && y < 3 ? v[5] : 0.f;
+    if (y < 3) corner = __fadd_rn(corner, v[2 * pixels + 4]);
+    if (x < 3) corner = __fadd_rn(corner, v[6 * pixels + 1]);
+    corner = __fadd_rn(corner, v[8 * pixels]);
+    out[dst] = make_float2(center, right);
+    out[dst + 4] = make_float2(bottom, corner);
+}
+}  // namespace
+
+at::Tensor sew_dx_8x8_cuda(const at::Tensor& grad, const at::Tensor& weight) {
+    TORCH_CHECK(grad.is_cuda() && grad.device() == weight.device() &&
+                grad.layout() == at::kStrided && weight.layout() == at::kStrided &&
+                grad.scalar_type() == at::kFloat && weight.scalar_type() == at::kFloat &&
+                grad.is_contiguous() && weight.is_contiguous() && !grad.is_neg() && !weight.is_neg() &&
+                grad.sizes() == at::IntArrayRef({128, 512, 4, 4}) &&
+                weight.sizes() == at::IntArrayRef({512, 256, 3, 3}),
+                "expected contiguous FP32 CUDA grad [128,512,4,4] and weight [512,256,3,3]");
+    const c10::cuda::CUDAGuard guard(grad.device());
+    const auto g = grad.permute({1, 0, 2, 3}).contiguous().view({512, 128 * 16});
+    const auto taps = weight.view({512, 256 * 9}).t();
+    const auto columns = packed_linear_dx_cuda(taps, g);
+    auto dx = at::empty({128, 256, 8, 8}, grad.options());
+    sew_dx_fold<<<256 * 128 * 16 / 256, 256, 0, c10::cuda::getCurrentCUDAStream()>>>(
+        columns.data_ptr<float>(), reinterpret_cast<float2*>(dx.data_ptr<float>()));
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return dx;
+}
+
 at::Tensor pointwise_4x4_dx_cuda(const at::Tensor& grad, const at::Tensor& weight) {
     TORCH_CHECK(grad.is_cuda() && grad.dim() == 4 && grad.is_contiguous() &&
                 grad.size(0) >= 1 && grad.size(0) <= 256 && grad.size(1) == 512 &&

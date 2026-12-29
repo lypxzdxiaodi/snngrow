@@ -67,6 +67,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("graph_sgd_cuda", &graph_sgd_cuda);
   m.def("pointwise_dx_cuda", &pointwise_dx_cuda);
   m.def("pointwise_stride2_dx_cuda", &pointwise_stride2_dx_cuda);
+  m.def("sew_dx_8x8_cuda", &sew_dx_8x8_cuda);
   m.def("pointwise_4x4_dx_cuda", &pointwise_4x4_dx_cuda);
   m.def("packed_conv2d_cuda", &packed_conv2d_cuda);
   m.def("packed_conv2d_dw_cuda", &packed_conv2d_dw_cuda);
