@@ -19,7 +19,9 @@ SNNGrow 是面向通用 GPU 的脉冲神经网络框架。一次放电只需要�
 
 同一检查点在各后端做 FP32 推理。显存只统计输入与权重就绪后 PyTorch 分配器的增量峰值。[RTX 4090 推理能耗](#power) · [完整测量条件](#results) · [实验进展](#updates) · [项目来源与引用](#cite)
 
-**本轮进展**　[位打包 Tensor Core](#results-931) · [前向与反向对比](#layers-931)
+**本轮进展**　[权重反传与 cuDNN](#results-932) · [对齐 AMP](#amp-932) · [训练与能耗](#train-932)
+
+**P9.31**　[位打包 Tensor Core](#results-931) · [前向与反向对比](#layers-931)
 
 **前期工作**　[权重梯度与 cuDNN](#results-930) · [混合精度训练](#precision-930) · [对比 cuDNN](#results-929) · [启用 IF-BN 融合](#ifbn-929) · [冷启动训练](#cold-929) · [按通道重算](#channel-929)
 
@@ -914,6 +916,76 @@ python -m tools.benchmark_cifar_tiles --dual-only --ordered --batches 64 128 \
 CUDA_VISIBLE_DEVICES=0 python -m tools.benchmark_tile_energy --device-index 0 \
   --streams 2 --include-merge --batches 128 --rate .8 --pairs 8 \
   --duty .36 --seconds 1 --output dual-energy.json
+```
+
+</details>
+
+<a id="results-932"></a>
+
+## P9.32 · 复用位打包卷积窗口，对齐混合精度放电
+
+**最明显的整网收益是显存。** 在 CIFAR-10 的 SEW-ResNet18 ADD 上，按 PyTorch AMP 的位置舍入，CUDA Graph 捕获时的峰值分配增量从原生 AMP 的 **801.9 MiB 降到 507.3 MiB**。三个检查点的首批脉冲和 logits 都与原生 AMP 一致，梯度仍有差异。高发放率权重反传已接近包含布局转换的 cuDNN，预先采用 channels-last 的 cuDNN 仍更快。
+
+![权重反传相对上一版的加速比和两种 cuDNN 布局的内核时间](docs/research/tc932-dw-zh.svg)
+
+**为什么能加速？** 每个 warp 把同一组三个水平卷积位置的脉冲片段用于 32 个输出通道，原来只用于 16 个。CUTLASS MMA 的输入片段在寄存器里生成，FP32 分段累加的顺序保持不变。RTX 4060 Laptop 上与 P9.31 二进制交错测试，24 组权重梯度逐位一致，耗时比的中位数为 **1.32×**。这是单算子开发测试，运行中频率可能变化。[24 组原始中位数](docs/research/tc932-dw.csv)
+
+在 RTX 3090 上，Nsight Compute 记录了 128 帧、64 进出通道、32×32、步长 1、两路独立 80% 发放的 3×3 权重反传。FP16 和 BF16 的主内核均执行 236 万条 Tensor Core 指令。每次执行的 warp 指令总数由 1.00 亿降到 5,331 万，全局加载扇区减少约 16%。每线程寄存器从 39 增至 55，每块共享内存由 6 增至 12 KiB，活跃 warp 占比从约 83% 降至 45%。FP16 的矩阵运算主内核仍需 266 µs，cuDNN 只需 184 µs，后者从 NCHW 转换输入和梯度另需约 84 µs。下一步值得减少解码指令和共享内存归约开销。[硬件计数](docs/research/tc932-profile.csv) · [逐内核耗时](docs/research/tc932-cudnn.csv)
+
+<a id="amp-932"></a>
+
+### 两个独立开关
+
+- `reuse_tiles=True` 让 SEW-ADD 降采样的 3×3 主支路和 1×1 捷径共用一次通道重排。每路脉冲仍占 1 bit，两到三路的和按 16 个通道存为低位和进位，重叠次数完整保留。临时位面只在本次前向的两次消费之间存在，反向保存原始位流。1×1 输入梯度用 cuBLAS GemmEx。
+- `match_amp=True` 将突触电流在原生 BatchNorm 之前舍入，并按 FP16 或 BF16 逐步更新 IF 膜电位。CUDA 用 warp ballot 直接写出位流。默认保留原 FP32 路径。使用标准 IF、阈值 1、复位 0、α=4、零初态和可导复位，关闭重算、缓存和 IF-BN 反向融合。此模式也会返回低精度末电位。
+
+```python
+import torch
+from snngrow.experimental import PackedResNet, PackedSpikes, packed_tensor_cores
+
+model = PackedResNet(sew="ADD", small_stem=True, num_classes=10,
+                     backend="cuda", add_backend="ordered", bn_mode="torch",
+                     memory_efficient=False, device="cuda").train()
+spikes = PackedSpikes.from_bool(torch.rand(4, 2, 3, 32, 32, device="cuda") < .25)
+with packed_tensor_cores(reuse_tiles=True, match_amp=True) as calls:
+    with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+        seq = model(spikes, return_sequence=True)
+    loss = seq.float().mean(0).square().mean()
+loss.backward()
+assert calls["layout_reuses"] == 3
+```
+
+![同一组样本在 20 个 IF 层上的发放差异和梯度误差](docs/research/tc932-amp-zh.svg)
+
+三个种子 2026、2027、2028 各取第 100 轮检查点的一个训练批次，批量 32，四时间步。每种精度共比较 235,929,600 次判定。仅复用布局时 FP16、BF16 分别有 940,492 和 1,689,342 位不同，最早出现在输入层。再对齐舍入后两者都降为 0，预测差异都从 10/96 降到 0/96。62 组参数首步梯度相对 L2 中位数分别从 0.567、0.672 降至 **0.000387、0.00491**。残差梯度仍按 FP32 合并，权重梯度的归约及写回精度也与原生 AMP 不同。该结果只覆盖所测批次，不能保证新样本或后续训练步一致。[发放汇总](docs/research/tc932-events.csv) · [分层和分时间步](docs/research/tc932-cells.csv) · [梯度和预测](docs/research/tc932-grad.csv)
+
+<a id="train-932"></a>
+
+### 整网更新与共享 GPU 能耗
+
+![共享 GPU 上四种训练路径的吞吐、显存和整卡能耗范围](docs/research/tc932-train-zh.svg)
+
+对齐路径和 PyTorch 的执行时吞吐中位数分别为 FP16 **747 / 723**、BF16 **724 / 694 张/秒**。仅增加位面复用时，FP16 从 758 变为 756，BF16 从 758 变为 783 张/秒。各轮范围有重叠，尚未证明稳定提速。首步吻合也没有延续为相同的训练轨迹，8 步平均损失在 BF16 下分别为 0.3567 和 0.3666。
+
+每窗运行四组两步更新，中间三次各暂停 0.45 秒散热。计入暂停后，对齐路径的 FP16、BF16 吞吐分别约为 151 和 150 张/秒。NVML 整卡累计能耗包含间隔和另外四个计算进程，按本任务处理的图片归一。对齐路径和 PyTorch 分别为 FP16 **1,705 / 1,673**、BF16 **1,714.5 / 1,709.8 mJ/张**。这些是共享负载读数，无法从中分离单个模型的能耗。正式窗口最高采样温度为 69°C。触及 70°C 而中止的试跑均未计入。[逐窗口吞吐、显存与能耗](docs/research/tc932-shared.csv)
+
+<details>
+<summary>计量范围与独占 GPU 复测命令</summary>
+
+Linux RTX 3090，PyTorch 2.7.1+cu118，CUDA Toolkit 11.7。使用种子 2026 的第 100 轮检查点，每个窗口重置模型与动量，循环轮换路径顺序，重放相同的 8 批编码输入。CUDA Graph 包含前向、交叉熵、反向与 SGD。FP16 的损失缩放为 32，BF16 为 1。逐路径验证捕获后的首次更新与 eager 一致。内存取相对本路径模型加载前的 PyTorch 峰值分配增量。Nsight Compute 2022.2 使用原时钟和缓存，每条算子路径采一次，图中为各内核耗时之和，排除输入准备和主机开销。在该形状上，相对 cuDNN 的 FP16、BF16 误差分别为 0.000202、0.00164。
+
+公开计量工具要求单张空闲 GPU。设置 `CHECKPOINT` 和 `DATA` 指向可信的完整训练检查点及 CIFAR 目录。`P931_EXTENSION` 是自己用相同 ABI 从 `84314d6` 构建的扩展绝对路径，加载时会执行原生代码。独占复测额外包含门控基线，使用工具默认计量尾窗，与共享卡测量条件不同。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m tools.benchmark_tc_dw --previous "$P931_EXTENSION" --output dw.json
+for dtype in fp16 bf16
+do
+  python -m tools.probe_tc_threshold --resume "$CHECKPOINT" --data "$DATA" \
+    --dtype "$dtype" --batches 1 --output "events-$dtype.json"
+  python -m tools.benchmark_sew_tensorcore --resume "$CHECKPOINT" --data "$DATA" \
+    --dtype "$dtype" --compare-policies --steps 8 --windows 4 --output "train-$dtype.json"
+done
 ```
 
 </details>
@@ -2202,6 +2274,7 @@ with torch.no_grad():
 
 ## 开发进展与数值边界
 
+- **P9.32** · [卷积窗口与通道位面复用](#results-932)，对齐 AMP 舍入并比较共享负载下的训练表现。
 - **P9.31** · [混合精度位打包卷积](#results-931)，比较两种 cuDNN 布局及三个种子的整网训练。
 - **P9.30** · [复用脉冲位判断](#results-930)，对比三种子的整网精度、吞吐、显存与能耗。
 - **P9.29** · [通过位面复用加速权重梯度](#results-929)，接入 IF-BN 反向融合，按通道重算并实测训练。
@@ -2257,6 +2330,8 @@ with torch.no_grad():
 - **P10.13** · 对照 PyTorch、SpikingJelly torch 和 CuPy。18/34 层、FP32/FP16/BF16 共 12 组，每组 512 张。对齐归约、精度与神经元实现后，约 194 亿次阈值判断中未观察到翻转，最大参数梯度相对 L2 为 3.58×10⁻⁶。默认后端仍有翻转和明显梯度差异。原生 SJ CuPy 不接受 BF16，另测 FP32 神经元适配。34 层仅用 128 张真实图片做过 8 步预训练，尚无收敛结论。
 - **P9.14** · 优化双路和三路位流分块。新旧算子在 144 组跨精度对照中逐位相同。集成后的扩展又在 12 组新批次与 6 组小批次上通过对齐参考检查。
 - **P9.13** · 完成两套 CIFAR 网络各三个种子的训练，以及上文的跨后端推理与反向评测。
+
+**P9.32** Windows CPU 通过 965 项、跳过 1,855 项。独立 Linux CPU wheel 通过 968 项、跳过 1,852 项。RTX 3090 的 SM86 CUDA wheel 通过 3,009 项、跳过 5 项。SM89 Linux CUDA wheel 完成构建和导入检查。
 
 **P9.31** Windows CUDA 全量测试通过 2,893 项，跳过 27 项。Windows CPU 通过 949 项、跳过 1,822 项。独立 Linux CPU wheel 通过 952 项、跳过 1,819 项。CUDA 11.8 编译通过 SM86 和 SM89，Linux SM89 wheel 中的新内核也在本机 WSL 下完成启动验证，未在服务器显卡执行。
 

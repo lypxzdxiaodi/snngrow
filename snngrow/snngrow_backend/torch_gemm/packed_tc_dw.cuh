@@ -35,18 +35,24 @@ __device__ __forceinline__ unsigned dw_pair(uint2 v, int tap) {
                        half ? 0x42004000u : 0x40404000u, sel);
 }
 
-template <class T, int W, int S>
+// Amortize row loads and count decoding over two output fragments.
+// The K partition and the four-warp reduction stay identical to the
+// 16-output kernel, including the order of FP32 additions.
+template <class T, int W, int S, int G>
 __global__ void packed_dw_mma(PackedSources src, const T* __restrict__ dy,
                               float* __restrict__ dst, int batch, int ci, int co) {
     using Op = SpikeMma<T>;
     constexpr int side = W / S, plane = side * side;
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
-    const int ic = blockIdx.x * 8, oc = blockIdx.y * 16;
+    const int ic = blockIdx.x * 8, oc = blockIdx.y * (16 * G);
     const int row = blockIdx.z % 3, split = blockIdx.z / 3;
     const int splits = gridDim.z / 3;
-    typename Op::FragmentC sum[3];
+    typename Op::FragmentC sum[G][3];
     #pragma unroll
-    for (int t = 0; t < 3; ++t) sum[t].clear();
+    for (int g = 0; g < G; ++g) {
+        #pragma unroll
+        for (int t = 0; t < 3; ++t) sum[g][t].clear();
+    }
 
     // All supported spatial sizes are multiples of 16 pixels, so each
     // warp's K slice stays inside one image.
@@ -55,12 +61,16 @@ __global__ void packed_dw_mma(PackedSources src, const T* __restrict__ dy,
         const int pos = (k * 16) % plane + (lane & 3) * 2;
         const int out = ((n * co + oc + lane / 4) * plane + pos) / 2;
         const auto* words = reinterpret_cast<const uint32_t*>(dy);
-        typename Op::FragmentA a;
-        auto* av = reinterpret_cast<uint32_t*>(&a);
-        av[0] = words[out];
-        av[1] = words[out + 4 * plane];
-        av[2] = words[out + 4];
-        av[3] = words[out + 4 * plane + 4];
+        typename Op::FragmentA a[G];
+        #pragma unroll
+        for (int g = 0; g < G; ++g) {
+            auto* av = reinterpret_cast<uint32_t*>(&a[g]);
+            const int p = out + g * 8 * plane;
+            av[0] = words[p];
+            av[1] = words[p + 4 * plane];
+            av[2] = words[p + 4];
+            av[3] = words[p + 4 * plane + 4];
+        }
 
         const int base = (n * ci + ic + lane / 4) * W;
         const int y = (pos / side) * S + row - 1;
@@ -78,26 +88,34 @@ __global__ void packed_dw_mma(PackedSources src, const T* __restrict__ dy,
             auto* bv = reinterpret_cast<uint32_t*>(&b);
             bv[0] = dw_pair<T, S>(v, t);
             bv[1] = dw_pair<T, S>(u, t);
-            Op{}(sum[t], a, b, sum[t]);
+            #pragma unroll
+            for (int g = 0; g < G; ++g)
+                Op{}(sum[g][t], a[g], b, sum[g][t]);
         }
     }
 
-    __shared__ float partial[4][3][128];
+    __shared__ float partial[G][4][3][128];
     #pragma unroll
-    for (int t = 0; t < 3; ++t) {
+    for (int g = 0; g < G; ++g) {
         #pragma unroll
-        for (int j = 0; j < 4; ++j)
-            partial[warp][t][j * 32 + lane] = sum[t][j];
+        for (int t = 0; t < 3; ++t) {
+            #pragma unroll
+            for (int j = 0; j < 4; ++j)
+                partial[g][warp][t][j * 32 + lane] = sum[g][t][j];
+        }
     }
     __syncthreads();
-    const int o = oc + lane / 4 + (warp / 2) * 8;
-    const int i = ic + (lane & 3) * 2 + (warp & 1);
     #pragma unroll
-    for (int t = 0; t < 3; ++t) {
-        float total = 0;
+    for (int g = 0; g < G; ++g) {
+        const int o = oc + g * 16 + lane / 4 + (warp / 2) * 8;
+        const int i = ic + (lane & 3) * 2 + (warp & 1);
         #pragma unroll
-        for (int w = 0; w < 4; ++w) total += partial[w][t][tid];
-        dst[((split * co + o) * ci + i) * 9 + row * 3 + t] = total;
+        for (int t = 0; t < 3; ++t) {
+            float total = 0;
+            #pragma unroll
+            for (int w = 0; w < 4; ++w) total += partial[g][w][t][tid];
+            dst[((split * co + o) * ci + i) * 9 + row * 3 + t] = total;
+        }
     }
 }
 
@@ -124,8 +142,9 @@ void launch_dw(PackedSources src, const T* dy, float* dw,
     at::Tensor scratch;
     if (splits > 1)
         scratch = at::empty({splits, size}, at::device(at::kCUDA).dtype(at::kFloat));
-    const dim3 grid(ci / 8, co / 16, splits * 3);
-    packed_dw_mma<T, W, S><<<grid, 128, 0, stream>>>(
+    constexpr int groups = 2;
+    const dim3 grid(ci / 8, co / (16 * groups), splits * 3);
+    packed_dw_mma<T, W, S, groups><<<grid, 128, 0, stream>>>(
         src, dy, splits == 1 ? dw : scratch.data_ptr<float>(), batch, ci, co);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     if (splits > 1) {

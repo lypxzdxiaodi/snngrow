@@ -12,8 +12,22 @@ from .amp import autocast_weight
 _ACTIVE = ContextVar("snngrow_tensor_cores", default=None)
 
 
+class _Counters(dict):
+    def __init__(self, reuse_tiles, match_amp):
+        super().__init__(forward=0, dinput=0, dweight=0, cublas=0)
+        self.reuse_tiles = reuse_tiles
+        self.match_amp = match_amp
+
+
+def _match_amp():
+    if hasattr(torch, "compiler") and torch.compiler.is_compiling():
+        return False
+    stats = _ACTIVE.get()
+    return stats is not None and stats.match_amp and torch.is_autocast_enabled()
+
+
 @contextmanager
-def packed_tensor_cores():
+def packed_tensor_cores(*, reuse_tiles=False, match_amp=False):
     """Opt in for eligible CUDA AMP convolutions. Yields dispatch counters.
 
     Only the forward needs to be inside the context. Backward reuses the
@@ -23,11 +37,19 @@ def packed_tensor_cores():
     The numeric 3x3 dInput follows the native AMP convolution gradient.
     A 1x1 projection uses cuBLAS for dInput with FP32 accumulation.
 
+    reuse_tiles=True shares packed channel counts between the main 3x3
+    and shortcut 1x1 in stock SEW-ADD projection blocks. The shortcut
+    uses MMA with a different summation order. match_amp=True rounds the
+    current, torch BN and standard hard-reset IF trajectory as in native
+    AMP. Neither option promises equivalence to cuDNN reduction order.
+
     Use eager mode or CUDA Graph capture with memory_efficient=False.
     Unsupported shapes, FP32, CPU and torch.compile retain existing kernels.
     Counts record dispatch during execution/capture, not graph replays.
     """
-    counts = dict(forward=0, dinput=0, dweight=0, cublas=0)
+    if type(reuse_tiles) is not bool or type(match_amp) is not bool:
+        raise TypeError("reuse_tiles and match_amp must be bool")
+    counts = _Counters(reuse_tiles, match_amp)
     token = _ACTIVE.set(counts)
     try:
         yield counts
@@ -65,18 +87,28 @@ def _policy(weight, geometry, streams):
 
 class _TensorConv(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, weight, bias, data, logical, geometry, stats, *edges):
+    def forward(ctx, weight, bias, data, logical, geometry, stats, pair, *edges):
         ext = cuda_extension()
         shape, params, spatial = geometry
         w = autocast_weight(weight)
         ctx.point = w.size(2) == 1
-        if ctx.point:
+        if not ctx.point:
+            w = w.contiguous(memory_format=torch.channels_last)
+        if pair is not None and (not ctx.point or pair):
+            if ctx.point:
+                tiles = pair.pop()
+                stats["layout_reuses"] = stats.get("layout_reuses", 0) + 1
+            else:
+                tiles = ext.packed_tc_tiles_cuda(data, shape)
+                pair.append(tiles)
+                stats["forward"] += 1
+            y = ext.packed_tc_from_tiles_cuda(tiles, w, params[0][0])
+        elif ctx.point:
             if len(data) == 1:
                 y = ext.packed_conv2d_amp_cuda(data[0], w, shape, *params)
             else:
                 y = ext.packed_ordered_cuda(data, w, shape, *params)
         else:
-            w = w.contiguous(memory_format=torch.channels_last)
             y = ext.packed_tc_cuda(data, w, shape, params[0][0], False)
             stats["forward"] += 1
         if bias is not None:
@@ -93,7 +125,7 @@ class _TensorConv(torch.autograd.Function):
         shape, params, spatial = ctx.geometry
         stride = params[0][0]
         grad = grad.reshape(shape[0], w.size(0), *spatial)
-        edges = ctx.needs_input_grad[6:]
+        edges = ctx.needs_input_grad[7:]
         dx = dw = None
         if ctx.point:
             if any(edges):
@@ -121,4 +153,4 @@ class _TensorConv(torch.autograd.Function):
         db = grad.sum((0, 2, 3)) if ctx.needs_input_grad[1] else None
         if dx is not None:
             dx = dx.reshape(ctx.logical)
-        return (dw, db, None, None, None, None, *(dx if need else None for need in edges))
+        return (dw, db, None, None, None, None, None, *(dx if need else None for need in edges))

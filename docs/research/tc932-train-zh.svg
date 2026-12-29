@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720">
+<title>共享 RTX 3090 上的整网训练</title><desc>每条路径 4 个窗口   •   每窗 8 步 × 32 张   •   同卡另有 4 个计算进程   •   中位数及实测范围</desc>
+<g font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif">
+<rect x="0.0" y="0.0" width="1160.0" height="720.0" rx="16" fill="#f1f6f9"/>
+<rect x="16.0" y="16.0" width="1128.0" height="688.0" rx="14" fill="#fff"/>
+<rect x="40.0" y="37.0" width="6.0" height="58.0" rx="3" fill="#087e74"/>
+<text x="62" y="59" font-size="27" fill="#12344b" font-weight="700" text-anchor="start">共享 RTX 3090 上的整网训练</text>
+<text x="62" y="91" font-size="18" fill="#475f72" font-weight="400" text-anchor="start">每条路径 4 个窗口   •   每窗 8 步 × 32 张   •   同卡另有 4 个计算进程   •   中位数及实测范围</text>
+<text x="46" y="146" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">路径</text>
+<text x="301" y="146" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">执行时吞吐，张/秒</text>
+<text x="586" y="146" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">捕获峰值增量，MiB</text>
+<text x="856" y="146" font-size="18" fill="#12344b" font-weight="600" text-anchor="start">共享整卡 mJ/张</text>
+<text x="46" y="179" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">FP16</text>
+<text x="301" y="179" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">600 – 900</text>
+<text x="586" y="179" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">0 – 900</text>
+<text x="856" y="179" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">1500 – 1950</text>
+<text x="46" y="214" font-size="18" fill="#72899d" font-weight="700" text-anchor="start">PyTorch AMP</text>
+<rect x="301.0" y="204.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="349.8" y="203.0" width="31.4" height="6.0" rx="2" fill="#72899d"/>
+<rect x="369.6" y="197.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="214" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">723</text>
+<rect x="586.0" y="198.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="198.0" width="155.9" height="17.0" rx="3" fill="#72899d"/>
+<text x="825" y="214" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">801.9</text>
+<rect x="856.0" y="204.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="914.6" y="203.0" width="24.2" height="6.0" rx="2" fill="#72899d"/>
+<rect x="920.2" y="197.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="214" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1673</text>
+<text x="46" y="252" font-size="18" fill="#296ba5" font-weight="700" text-anchor="start">位打包 MMA</text>
+<rect x="301.0" y="242.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="352.4" y="241.0" width="85.0" height="6.0" rx="2" fill="#296ba5"/>
+<rect x="390.4" y="235.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="252" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">758</text>
+<rect x="586.0" y="236.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="236.0" width="155.3" height="17.0" rx="3" fill="#296ba5"/>
+<text x="825" y="252" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">798.7</text>
+<rect x="856.0" y="242.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="938.8" y="241.0" width="29.9" height="6.0" rx="2" fill="#296ba5"/>
+<rect x="946.0" y="235.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="252" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1739</text>
+<text x="46" y="290" font-size="18" fill="#80599b" font-weight="700" text-anchor="start">MMA + 位面复用</text>
+<rect x="301.0" y="280.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="341.2" y="279.0" width="120.3" height="6.0" rx="2" fill="#80599b"/>
+<rect x="389.1" y="273.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="290" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">756</text>
+<rect x="586.0" y="274.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="274.0" width="155.3" height="17.0" rx="3" fill="#80599b"/>
+<text x="825" y="290" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">798.7</text>
+<rect x="856.0" y="280.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="903.9" y="279.0" width="66.8" height="6.0" rx="2" fill="#80599b"/>
+<rect x="933.2" y="273.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="290" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1706</text>
+<text x="46" y="328" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">复用 + AMP BN/IF</text>
+<rect x="301.0" y="318.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="351.3" y="317.0" width="85.3" height="6.0" rx="2" fill="#087e74"/>
+<rect x="383.6" y="311.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="328" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">747</text>
+<rect x="586.0" y="312.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="312.0" width="98.6" height="17.0" rx="3" fill="#087e74"/>
+<text x="825" y="328" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">507.3</text>
+<rect x="856.0" y="318.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="891.8" y="317.0" width="57.7" height="6.0" rx="2" fill="#087e74"/>
+<rect x="932.7" y="311.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="328" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1705</text>
+<rect x="44.0" y="348.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="46" y="376" font-size="18" fill="#475f72" font-weight="600" text-anchor="start">BF16</text>
+<text x="301" y="376" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">600 – 900</text>
+<text x="586" y="376" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">0 – 900</text>
+<text x="856" y="376" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">1500 – 1950</text>
+<text x="46" y="411" font-size="18" fill="#72899d" font-weight="700" text-anchor="start">PyTorch AMP</text>
+<rect x="301.0" y="401.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="336.2" y="400.0" width="39.9" height="6.0" rx="2" fill="#72899d"/>
+<rect x="352.5" y="394.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="411" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">694</text>
+<rect x="586.0" y="395.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="395.0" width="155.9" height="17.0" rx="3" fill="#72899d"/>
+<text x="825" y="411" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">801.9</text>
+<rect x="856.0" y="401.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="926.7" y="400.0" width="44.5" height="6.0" rx="2" fill="#72899d"/>
+<rect x="934.6" y="394.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="411" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1710</text>
+<text x="46" y="449" font-size="18" fill="#296ba5" font-weight="700" text-anchor="start">位打包 MMA</text>
+<rect x="301.0" y="439.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="368.0" y="438.0" width="91.8" height="6.0" rx="2" fill="#296ba5"/>
+<rect x="390.0" y="432.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="449" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">758</text>
+<rect x="586.0" y="433.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="433.0" width="155.3" height="17.0" rx="3" fill="#296ba5"/>
+<text x="825" y="449" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">798.7</text>
+<rect x="856.0" y="439.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="908.0" y="438.0" width="43.0" height="6.0" rx="2" fill="#296ba5"/>
+<rect x="929.4" y="432.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="449" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1697</text>
+<text x="46" y="487" font-size="18" fill="#80599b" font-weight="700" text-anchor="start">MMA + 位面复用</text>
+<rect x="301.0" y="477.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="330.0" y="476.0" width="120.9" height="6.0" rx="2" fill="#80599b"/>
+<rect x="404.9" y="470.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="487" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">783</text>
+<rect x="586.0" y="471.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="471.0" width="155.3" height="17.0" rx="3" fill="#80599b"/>
+<text x="825" y="487" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">798.7</text>
+<rect x="856.0" y="477.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="930.2" y="476.0" width="56.4" height="6.0" rx="2" fill="#80599b"/>
+<rect x="962.9" y="470.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="487" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1783</text>
+<text x="46" y="525" font-size="18" fill="#087e74" font-weight="700" text-anchor="start">复用 + AMP BN/IF</text>
+<rect x="301.0" y="515.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="339.8" y="514.0" width="68.3" height="6.0" rx="2" fill="#087e74"/>
+<rect x="370.1" y="508.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="536" y="525" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">724</text>
+<rect x="586.0" y="509.0" width="175.0" height="17.0" rx="3" fill="#edf2f6"/>
+<rect x="586.0" y="509.0" width="98.6" height="17.0" rx="3" fill="#087e74"/>
+<text x="825" y="525" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">507.3</text>
+<rect x="856.0" y="515.0" width="175.0" height="4.0" rx="2" fill="#e0eaf0"/>
+<rect x="923.0" y="514.0" width="19.1" height="6.0" rx="2" fill="#087e74"/>
+<rect x="936.4" y="508.0" width="6.0" height="18.0" rx="1" fill="#12344b"/>
+<text x="1091" y="525" font-size="18" fill="#12344b" font-weight="600" text-anchor="end">1714</text>
+<rect x="44.0" y="545.0" width="1070.0" height="1.0" rx="0" fill="#d5e3ea"/>
+<text x="46" y="584" font-size="19" fill="#12344b" font-weight="600" text-anchor="start">AMP BN/IF 将峰值分配增量降低 37%。共享整卡读数无法分离模型本身的节能效果。</text>
+<text x="46" y="623" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">每窗分四组，每组两次更新。整卡能耗包含三次 0.45 秒的间隔，执行时间扣除间隔。</text>
+<text x="46" y="660" font-size="17" fill="#475f72" font-weight="400" text-anchor="start">彩色线段表示最小到最大值，深色标记表示中位数。执行时间包含同步和同卡竞争。</text>
+<text x="46" y="688" font-size="16" fill="#475f72" font-weight="400" text-anchor="start">SEW-ResNet18 ADD   /   CIFAR-10   /   种子 2026   /   单个检查点   /   CUDA Graph 整网更新</text>
+</g></svg>

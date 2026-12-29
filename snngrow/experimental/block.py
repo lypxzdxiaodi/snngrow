@@ -8,8 +8,8 @@ from torch.utils.checkpoint import checkpoint
 
 from ._backend import cuda_extension, use_cuda
 from .conv import PackedConv2d
-from .tensorcore import _check_replay
-from . import _if_bn
+from .tensorcore import _check_replay, _match_amp
+from . import _if_bn, _tc_if
 from .linear import _as_packed
 from .neurons import PackedIFCell, PackedPLIFCell
 from .packed import PackedSpikes
@@ -69,6 +69,11 @@ class PackedConvBNNeuron(nn.Module):
     memory_efficient=True replays CUDA convolution and the voltage trajectory
     during backward. The extra computation avoids retaining sequence-sized
     currents, voltages and PLIF slopes. BN running statistics update only once.
+
+    Under packed_tensor_cores(match_amp=True), a CUDA torch-BN block
+    rounds currents before BN and uses native AMP IF (including the returned
+    voltage). This requires default IF settings, no state, replay or fused
+    backward. Fused BN, reference backends and CPU retain their usual paths.
     """
     def __init__(self, conv, bn, cell, *, memory_efficient=False, bn_mode="fused"):
         super().__init__()
@@ -111,6 +116,10 @@ class PackedConvBNNeuron(nn.Module):
         # Keep an overridden BN.forward on its original autograd path.
         cache = (not self.memory_efficient and not tracing and type(bn) is nn.BatchNorm2d
                  and _CACHE_CURRENT.get() is not None)
+        match_amp = (not tracing and _match_amp() and self.conv.weight.is_cuda
+                     and self.conv.backend != "reference" and self.cell.backend != "reference")
+        if match_amp:
+            _tc_if.check(self, state, identity, cache)
         if (training and (self.memory_efficient or cache) and torch.is_grad_enabled()
                 and use_cuda(self.conv.weight, self.conv.backend) and self.cell.backend != "reference"
                 and hasattr(cuda_extension(), "replay_normalized_cuda")
@@ -163,6 +172,9 @@ class PackedConvBNNeuron(nn.Module):
                     and _if_bn.eligible(current, bn, self.cell)):
                 return _if_bn.apply_if_bn(current, bn, self.cell)
             flat = current.flatten(0, 1)
+            if match_amp:
+                flat = flat.to(torch.get_autocast_dtype("cuda"))
+                return _tc_if.apply(bn(flat).reshape_as(current))
             if replay.active:
                 # Feed private running buffers to the same training kernel.
                 # Only the original call may advance num_batches_tracked.

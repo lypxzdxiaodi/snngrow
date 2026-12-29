@@ -107,6 +107,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("packed_bn_grad_inplace_cuda", &packed_bn_grad_inplace_cuda);
   m.def("packed_terms_cuda", &packed_terms_cuda);
   m.def("packed_tc_cuda", &packed_tc_cuda);
+  m.def("packed_tc_if_cuda", &packed_tc_if_cuda);
+  m.def("packed_tc_if_backward_cuda", &packed_tc_if_backward_cuda);
+  m.def("packed_tc_tiles_cuda", &packed_tc_tiles_cuda);
+  m.def("packed_tc_from_tiles_cuda", &packed_tc_from_tiles_cuda);
   m.def("packed_tc_point_dx_cuda", &packed_tc_point_dx_cuda);
   m.def("packed_ordered_cuda", &packed_ordered_cuda);
   m.def("packed_counted_cuda", &packed_counted_cuda);

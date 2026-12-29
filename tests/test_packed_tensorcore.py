@@ -59,7 +59,11 @@ def test_mma_integer_oracle(ext, dtype, side, stride, streams):
                          generator=gen).to(dtype)[1:].view(3, 128, ow, ow)
     with torch.backends.cudnn.flags(enabled=True, deterministic=True, allow_tf32=False):
         ref = F.conv2d(count, weight.float(), stride=stride, padding=1)
-        dw = torch.nn.grad.conv2d_weight(count, weight.shape, grad.float(), stride, 1)
+        # A deterministic cuDNN dWeight can still transform the convolution
+        # and return non-integral roundoff. Sum exact integer products via
+        # im2col instead, keeping the assertion below bit-exact.
+        columns = F.unfold(count, 3, padding=1, stride=stride)
+        dw = (grad.float().flatten(2) @ columns.transpose(1, 2)).sum(0).view_as(weight)
     torch.testing.assert_close(ext.packed_tc_cuda(data, weight, shape, stride, False),
                                ref, rtol=0, atol=0)
     torch.testing.assert_close(ext.packed_tc_cuda(data, grad, shape, stride, True),

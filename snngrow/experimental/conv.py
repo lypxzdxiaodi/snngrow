@@ -174,7 +174,7 @@ def packed_conv2d(spikes, weight, bias=None, stride=1, padding=0, dilation=1, gr
     cuda = use_cuda(weight, backend)
     stats = _policy(weight, geometry, 1) if cuda else None
     if stats is not None:
-        return _TensorConv.apply(weight, bias, (spikes._data,), spikes.shape, geometry, stats, carrier)
+        return _TensorConv.apply(weight, bias, (spikes._data,), spikes.shape, geometry, stats, None, carrier)
     return _PackedConv2d.apply(carrier, spikes._data, weight, bias, spikes.shape, geometry, cuda)
 
 

@@ -26,7 +26,8 @@ from .resnet_reference import run
 
 
 _DTYPES = {"fp16": torch.float16, "bf16": torch.bfloat16}
-_BACKENDS = {"torch": "torch", "gate": "ordered", "tensorcore": "ordered"}
+_BACKENDS = {"torch": "torch", "gate": "ordered", "tensorcore": "ordered",
+             "reuse": "ordered", "matched": "ordered"}
 
 
 def _audit_calls(audit, counts):
@@ -39,12 +40,16 @@ def _audit_calls(audit, counts):
     audit["calls_per_update"] = calls
 
 
-def _packed_update(dtype, scale, audit, use_mma):
+def _packed_update(dtype, scale, audit, name):
+    use_mma = name != "gate"
+    share = name in ("reuse", "matched")
     from snngrow.experimental.tensorcore import packed_tensor_cores
 
     def update(model, opt, x, labels):
         opt.zero_grad(set_to_none=True)
-        with (packed_tensor_cores() if use_mma else nullcontext()) as calls:
+        context = (packed_tensor_cores(reuse_tiles=share, match_amp=name == "matched")
+                   if use_mma else nullcontext())
+        with context as calls:
             with torch.autocast("cuda", dtype=dtype, cache_enabled=False):
                 seq = run(model, "ordered", x)
             y = seq.float().mean(0)
@@ -58,6 +63,10 @@ def _packed_update(dtype, scale, audit, use_mma):
                 # Check dispatch on eager updates and graph capture, before
                 # the captured work can be used for timed replays.
                 _audit_calls(audit, calls)
+                if share:
+                    if calls.get("layout_reuses") != 3:
+                        raise RuntimeError("expected three shared projection layouts")
+                    audit["calls_per_update"]["layout_reuses"] = 3
         return y.detach(), loss.detach()
 
     return update
@@ -66,7 +75,9 @@ def _packed_update(dtype, scale, audit, use_mma):
 def _comparisons(probes):
     return {f"{mode}_vs_{ref}": _compare_step(probes[ref], probes[mode], exact=False)
             for mode, ref in (("gate", "torch"), ("tensorcore", "torch"),
-                              ("tensorcore", "gate"))}
+                              ("tensorcore", "gate"), ("reuse", "tensorcore"),
+                              ("reuse", "torch"), ("matched", "reuse"), ("matched", "torch"))
+            if mode in probes}
 
 
 def _capture(base, name, batches, cfg, args, board):
@@ -74,7 +85,7 @@ def _capture(base, name, batches, cfg, args, board):
     scale = 32. if dtype == torch.float16 else 1.
     audit = dict(tf32_allowed=False, loss_scale=scale)
     update = (_dense_update(dtype, scale, audit) if name == "torch"
-              else _packed_update(dtype, scale, audit, name == "tensorcore"))
+              else _packed_update(dtype, scale, audit, name))
     _start(board, args.start_temp)
     with _flags(False):
         *state, memory, probe = _capture_update(
@@ -97,7 +108,8 @@ def benchmark(cfg, state, args, board):
     base.load_state_dict(state["model"])
     base.fuse_if_bn_backward_(False)
     states, memory, probes, audit = {}, {}, {}, {}
-    names = tuple(_BACKENDS)
+    names = (tuple(_BACKENDS) if getattr(args, "compare_policies", False)
+             else ("torch", "gate", "tensorcore"))
     for name in names:
         states[name], memory[name], probes[name], audit[name] = _capture(
             base, name, batches, cfg, args, board)
@@ -148,6 +160,8 @@ def main(argv=None):
     p.add_argument("--chunk", type=int, default=0)
     p.add_argument("--duty", type=float, default=.08)
     p.add_argument("--lr", type=float, default=.001)
+    p.add_argument("--compare-policies", action="store_true",
+                   help="also capture shared projection and shared + AMP BN/IF graphs")
     p.add_argument("--start-temp", type=int, default=50)
     args = p.parse_args(argv)
     if (not 1 <= args.windows <= 64 or not 1 <= args.steps <= 128

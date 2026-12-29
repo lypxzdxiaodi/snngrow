@@ -13,7 +13,8 @@ from .packed import PackedSpikes
 from .pool import PackedMaxPool2d
 from .reduce import PackedGlobalAvgPool2d, _readout
 from .temporal import packed_temporal
-from .terms import _extend_projection, _projection_terms, sum_current
+from .terms import (_extend_projection, _projection_terms, _ProjectionTerms,
+                    _tile_terms, sum_current)
 from .schedule import (apply_schedule, calibrate, clear_schedule, restore_schedule,
                        validate_options)
 
@@ -160,7 +161,11 @@ class PackedBasicBlock(nn.Module):
                     and self.first.add_backend != "separate" and self.downsample.add_backend != "separate"
                     and not (hasattr(torch, "compiler") and torch.compiler.is_compiling())
                     and _plain_projection(self.first, self.downsample)):
-                x = _projection_terms(x)
+                x = _tile_terms(_projection_terms(x))
+            elif (isinstance(x, _ProjectionTerms) and self.downsample is not None
+                  and not (hasattr(torch, "compiler") and torch.compiler.is_compiling())):
+                # Stock inlined stages have already validated hooks and overrides.
+                x = _tile_terms(x)
         else:
             x = _sequence(x, self.in_channels)
         hidden, _ = self.first(x)

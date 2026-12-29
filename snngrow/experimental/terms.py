@@ -7,7 +7,7 @@ from torch.autograd.function import once_differentiable
 
 from ._backend import cuda_extension, use_cuda
 from .amp import autocast_weight
-from .tensorcore import _policy, _TensorConv
+from .tensorcore import _ACTIVE, _policy, _TensorConv
 from .conv import _geometry, _input_grad
 from .linear import _validate
 from .packed import PackedSpikes
@@ -40,6 +40,22 @@ class _ProjectionGradient(torch.autograd.Function):
 
 class _ProjectionTerms(tuple):
     """Keep the original payloads. Only fused consumers use the shared edge."""
+
+
+class _TileTerms(tuple):
+    """A single block invocation owns the scratch, never the graph or model."""
+
+
+def _tile_terms(terms):
+    stats = _ACTIVE.get()
+    if (stats is None or not stats.reuse_tiles or len(terms) not in (2, 3)
+            or not terms[0]._data.is_cuda or not torch.is_autocast_enabled()):
+        return terms
+    result = _TileTerms(terms)
+    result.edges = ((terms.gradient,) if isinstance(terms, _ProjectionTerms)
+                    else tuple(x._carrier for x in terms))
+    result.pair = []
+    return result
 
 
 def _projection_terms(terms):
@@ -157,9 +173,13 @@ def sum_current(terms, conv, mode):
         edges = ((terms.gradient,) if isinstance(terms, _ProjectionTerms)
                  else tuple(x._carrier for x in terms))
         stats = _policy(conv.weight, geometry, len(terms))
-        if stats is not None and (conv.weight.size(2) == 3 or mode == "ordered"):
+        if stats is not None and (conv.weight.size(2) == 3 or mode == "ordered"
+                                  or isinstance(terms, _TileTerms)):
+            pair = None
+            if isinstance(terms, _TileTerms):
+                edges, pair = terms.edges, terms.pair
             return _TensorConv.apply(conv.weight, None, physical, first.shape,
-                                     geometry, stats, *edges), route
+                                     geometry, stats, pair, *edges), route
         return _Terms.apply(conv.weight, physical, first.shape, geometry, mode, *edges), route
     if mode == "fused" and len(terms) > 1:
         raise RuntimeError("unsupported packed ADD fusion geometry or missing CUDA kernels")
