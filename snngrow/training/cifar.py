@@ -279,8 +279,8 @@ def _loader(a, train, generator):
         ds = cls(root=str(a.data), train=source_train, transform=transform, download=a.download)
         if (getattr(a, "cifar_loader", "batch") == "batch"
                 and isinstance(getattr(ds, "data", None), np.ndarray)):
-            from ._cifar_batch import CIFARCollate, CIFARRows
-            ds, collate = CIFARRows(ds), CIFARCollate(train)
+            from ._cifar_batch import batch_loader
+            ds, collate = batch_loader(ds, train, workers=a.workers, pin=a.device == "cuda")
     if source_train and a.val_size:
         order = torch.randperm(len(ds), generator=torch.Generator().manual_seed(a.validation_seed + 5))
         ds = Subset(ds, (order[a.val_size:] if train else order[:a.val_size]).tolist())

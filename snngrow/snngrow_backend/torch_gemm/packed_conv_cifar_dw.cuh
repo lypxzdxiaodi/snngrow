@@ -10,6 +10,34 @@ template <int W>
 using Row = std::conditional_t<W == 32, uint32_t,
             std::conditional_t<W == 16, uint16_t, uint8_t>>;
 
+// In a warp reduction the upper partner lanes normally become idle. Give
+// them the second half of the taps instead. A pair of lanes exchanges one
+// value per tap pair, and each keeps the sum for its own tap. The sequence
+// of additions for a given tap still pairs lanes 16, 8, 4, 2, 1 apart.
+template <int Span, int Delta = Span>
+__device__ __forceinline__ float fold(float* acc, int lane) {
+    const bool upper = (lane & Delta) != 0;
+    #pragma unroll
+    for (int j = 0; j < Span; ++j) {
+        const float a = acc[j], b = acc[j + Span];
+        const float send = upper ? a : b;
+        const float peer = __shfl_xor_sync(0xffffffffu, send, Delta);
+        acc[j] = (upper ? b : a) + peer;
+    }
+    if constexpr (Span > 1) return fold<Span / 2, Delta / 2>(acc, lane);
+    else return acc[0];
+}
+
+// Distribute the 36 coefficients among 32 lanes. Only the last four
+// need a second reduction within each eight-lane partition.
+__device__ __forceinline__ void fold36(float* acc, float* partial, int lane) {
+    partial[lane] = fold<16>(acc, lane);
+    float last = fold<2, 16>(acc + 32, lane);
+    #pragma unroll
+    for (int d = 4; d; d >>= 1) last += __shfl_down_sync(0xffffffffu, last, d, 8);
+    if (lane % 8 == 0) partial[32 + lane / 8] = last;
+}
+
 // Each bit gates up to three neighboring horizontal taps on two filters.
 // Group the additions under a single predicate. Visit bits from left to
 // right so each individual tap still consumes dY in increasing x order.
@@ -57,7 +85,7 @@ __global__ void same(const Row<W>* __restrict__ data,
     const int tid = threadIdx.x;
     const int ic = 2 * blockIdx.x, oc = 2 * blockIdx.y;
     const int x = tid % 8 * V;
-    float sums[2][2][9] = {};
+    float sums[36] = {};
     for (int y = tid / 8; y < W; y += kThreads / 8) {
         #pragma unroll 1
         for (int n = 0; n < p.n; ++n) {
@@ -70,8 +98,8 @@ __global__ void same(const Row<W>* __restrict__ data,
                 for (int r = 0; r < 3; ++r) {
                     const Row<W> line = unsigned(y + r - 1) < W ? row[r - 1] : 0;
                     const unsigned gates = row_window(line, x);
-                    float* a = &sums[0][i][3 * r];
-                    float* b = &sums[1][i][3 * r];
+                    float* a = sums + 9 * i + 3 * r;
+                    float* b = a + 18;
                     add_window<0, V>(a, b, g, gates);
                     add_window<1, V>(a, b, g, gates);
                     add_window<2, V>(a, b, g, gates);
@@ -85,11 +113,7 @@ __global__ void same(const Row<W>* __restrict__ data,
         }
     }
     __shared__ float partial[kWarps][36];
-    #pragma unroll
-    for (int j = 0; j < 36; ++j) {
-        const float reduced = warp_sum(sums[j / 18][j / 9 % 2][j % 9]);
-        if (tid % 32 == 0) partial[tid / 32][j] = reduced;
-    }
+    fold36(sums, partial[tid / 32], tid % 32);
     __syncthreads();
     if (tid < 36) {
         float total = 0;
@@ -117,7 +141,7 @@ __global__ void plane8(const uint64_t* __restrict__ bits,
     const int ic = blockIdx.x * 8 + (tid / Tile::kK % 2) * inputs;
     const int oc = blockIdx.y * 4 + tid / (2 * Tile::kK);
     const int y = (tid % 16) / 2;
-    float acc[inputs][9] = {};
+    float acc[36] = {};
     #pragma unroll 4
     for (int n = 0; n < p.n; ++n) {
         const auto g = grad[(n * p.co + oc) * 16 + (tid % 16)];
@@ -134,22 +158,21 @@ __global__ void plane8(const uint64_t* __restrict__ bits,
                 #pragma unroll
                 for (int j = 0; j < 4; ++j) {
                     if (gates & (1u << (8 * (t / 3) + t % 3 + j)))
-                        acc[i][t] += g.value[j];
+                        acc[i * 9 + t] += g.value[j];
                 }
             }
         }
     }
+    // The two half-warps own disjoint filter tiles. Preserve the 8,4,2,1
+    // reduction tree independently in each, writing adjacent coefficients.
+    const int lane = tid % 16;
+    float* dst = dw + (oc * p.ci + ic) * 9;
+    dst[lane] = fold<8>(acc, lane);
+    dst[16 + lane] = fold<8>(acc + 16, lane);
+    float last = fold<2, 8>(acc + 32, lane);
     #pragma unroll
-    for (int i = 0; i < inputs; ++i) {
-        #pragma unroll
-        for (int t = 0; t < 9; ++t) {
-            float a = acc[i][t];
-            #pragma unroll
-            for (int d = 8; d; d >>= 1)
-                a += __shfl_down_sync(0xffffffffu, a, d, 16);
-            if (tid % 16 == 0) dw[(oc * p.ci + ic + i) * 9 + t] = a;
-        }
-    }
+    for (int d = 2; d; d >>= 1) last += __shfl_down_sync(0xffffffffu, last, d, 4);
+    if (lane % 4 == 0) dst[32 + lane / 4] = last;
 }
 
 // Fuse the nine independent spatial scans in the generic backward path.
@@ -202,10 +225,14 @@ __global__ void spatial(const uint8_t* __restrict__ bits, const float* __restric
         }
     }
     __shared__ float partial[kWarps][taps];
-    #pragma unroll
-    for (int t = 0; t < taps; ++t) {
-        const float reduced = warp_sum(acc[t]);
-        if (tid % 32 == 0) partial[tid / 32][t] = reduced;
+    if constexpr (taps == 36) {
+        fold36(acc, partial[tid / 32], tid % 32);
+    } else {
+        #pragma unroll
+        for (int t = 0; t < taps; ++t) {
+            const float reduced = warp_sum(acc[t]);
+            if (tid % 32 == 0) partial[tid / 32][t] = reduced;
+        }
     }
     __syncthreads();
     if (tid < taps) {
@@ -223,24 +250,6 @@ void downsample(const uint8_t* data, const float* grad, float* dw, Conv p, cudaS
         spatial<W, 2, 3><<<dim3(p.ci, p.co / 4), kThreads, 0, stream>>>(data, grad, dw, p);
     else
         spatial<W, 2, 1><<<dim3(p.ci / 4, p.co), kThreads, 0, stream>>>(data, grad, dw, p);
-}
-
-// In a warp reduction the upper partner lanes normally become idle. Give
-// them the second half of the taps instead. A pair of lanes exchanges one
-// value per tap pair, and each keeps the sum for its own tap. The sequence
-// of additions for a given tap still pairs lanes 16, 8, 4, 2, 1 apart.
-template <int Span, int Delta = Span>
-__device__ __forceinline__ float fold(float* acc, int lane) {
-    const bool upper = (lane & Delta) != 0;
-    #pragma unroll
-    for (int j = 0; j < Span; ++j) {
-        const float a = acc[j], b = acc[j + Span];
-        const float send = upper ? a : b;
-        const float peer = __shfl_xor_sync(0xffffffffu, send, Delta);
-        acc[j] = (upper ? b : a) + peer;
-    }
-    if constexpr (Span > 1) return fold<Span / 2, Delta / 2>(acc, lane);
-    else return acc[0];
 }
 
 // Each lane uses one 4x4 output position throughout the batch. Read one
@@ -286,11 +295,7 @@ __global__ void small(const uint8_t* __restrict__ bits, const float* __restrict_
     // 32 main taps use 31 shuffles. The four remaining taps use three
     // exchanges plus a regular eight-lane reduction for each partition.
     __shared__ float partial[kWarps][36];
-    partial[tid / 32][lane] = fold<16>(acc, lane);
-    float last = fold<2, 16>(acc + 32, lane);
-    #pragma unroll
-    for (int d = 4; d; d >>= 1) last += __shfl_down_sync(0xffffffffu, last, d, 8);
-    if (lane % 8 == 0) partial[tid / 32][32 + lane / 8] = last;
+    fold36(acc, partial[tid / 32], lane);
     __syncthreads();
     if (tid < 36) {
         const float sum = (partial[0][tid] + partial[2][tid]) +

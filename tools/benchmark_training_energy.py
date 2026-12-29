@@ -214,7 +214,14 @@ def _one(name, cfg, state, board, opts):
                            total_J=score["energy_J"] + evaluation["energy_J"]))
         print(name, score["samples"], round(score["mJ_per_image"], 3),
               round(score["backward_images_s"], 2) if "backward_images_s" in score else "graph", evaluation["top1"], board.peak, flush=True)
-    return report
+    from snngrow.training._cifar_batch import CIFARCollate, _IndexedBatch
+    if isinstance(train.collate_fn, _IndexedBatch):
+        collation = "native_pinned"
+    elif isinstance(train.collate_fn, CIFARCollate):
+        collation = "numpy"
+    else:
+        collation = "torchvision"
+    return report, collation
 
 
 def _check_inputs(results):
@@ -280,7 +287,10 @@ def main(argv=None):
     try:
         torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
         for name in opts.methods:
-            result["results"][name] = _one(name, cfg, state, board, opts)
+            report, collation = _one(name, cfg, state, board, opts)
+            if result.setdefault("collation", collation) != collation:
+                raise RuntimeError("input collation changed between methods")
+            result["results"][name] = report
             _check_inputs(result["results"])
             torch.cuda.empty_cache()
     finally:

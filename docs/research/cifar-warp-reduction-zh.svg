@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="613" viewBox="0 0 1160 613" role="img" aria-labelledby="title desc">
+<title id="title">卷积权重反向  /  16×16 降采样收益最大</title><desc id="desc">RTX 3090  ·  单路位打包 3×3  ·  与 4ae0c7c 相比耗时减少的百分比  ·  每格取九轮的时间中位数计算</desc>
+<g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif">
+<rect x="0" y="0" width="1160" height="613" fill="#f3f7fa" rx="18"/>
+<text x="32" y="44" font-size="28" fill="#16344b" font-weight="700" text-anchor="start">卷积权重反向  /  16×16 降采样收益最大</text>
+<text x="32" y="75" font-size="18" fill="#506982" font-weight="500" text-anchor="start">RTX 3090  ·  单路位打包 3×3  ·  与 4ae0c7c 相比耗时减少的百分比  ·  每格取九轮的时间中位数计算</text>
+<rect x="23" y="99" width="1114" height="446" fill="#fff" rx="14"/>
+<text x="58" y="146" font-size="18" fill="#506982" font-weight="650" text-anchor="start">输入 · 步长</text>
+<text x="455" y="137" font-size="21" fill="#16344b" font-weight="700" text-anchor="middle">128 帧</text>
+<text x="888" y="137" font-size="21" fill="#16344b" font-weight="700" text-anchor="middle">256 帧</text>
+<text x="343" y="172" font-size="17" fill="#506982" font-weight="550" text-anchor="middle">10% 发放</text>
+<text x="561" y="172" font-size="17" fill="#506982" font-weight="550" text-anchor="middle">80% 发放</text>
+<text x="779" y="172" font-size="17" fill="#506982" font-weight="550" text-anchor="middle">10% 发放</text>
+<text x="997" y="172" font-size="17" fill="#506982" font-weight="550" text-anchor="middle">80% 发放</text>
+<text x="59" y="216" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">32×32   /   1</text>
+<rect x="241" y="189" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="343" y="216" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.55%</text>
+<rect x="459" y="189" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="561" y="216" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.28%</text>
+<rect x="677" y="189" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="779" y="216" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.14%</text>
+<rect x="895" y="189" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="997" y="216" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.27%</text>
+<text x="59" y="265" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">16×16   /   1</text>
+<rect x="241" y="238" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="343" y="265" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">3.91%</text>
+<rect x="459" y="238" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="561" y="265" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">4.36%</text>
+<rect x="677" y="238" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="779" y="265" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">4.21%</text>
+<rect x="895" y="238" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="997" y="265" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">4.16%</text>
+<text x="59" y="314" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">8×8   /   1</text>
+<rect x="241" y="287" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="343" y="314" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.91%</text>
+<rect x="459" y="287" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="561" y="314" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.72%</text>
+<rect x="677" y="287" width="204" height="40" fill="#faeadc" rx="7"/>
+<text x="779" y="314" font-size="18" fill="#b65321" font-weight="670" text-anchor="middle">-0.14%</text>
+<rect x="895" y="287" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="997" y="314" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.11%</text>
+<text x="59" y="363" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">4×4   /   1</text>
+<rect x="241" y="336" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="343" y="363" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.19%</text>
+<rect x="459" y="336" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="561" y="363" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.29%</text>
+<rect x="677" y="336" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="779" y="363" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.00%</text>
+<rect x="895" y="336" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="997" y="363" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.00%</text>
+<text x="59" y="412" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">32×32   /   2</text>
+<rect x="241" y="385" width="204" height="40" fill="#4eb6a4" rx="7"/>
+<text x="343" y="412" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">5.52%</text>
+<rect x="459" y="385" width="204" height="40" fill="#4eb6a4" rx="7"/>
+<text x="561" y="412" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">5.18%</text>
+<rect x="677" y="385" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="779" y="412" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">4.11%</text>
+<rect x="895" y="385" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="997" y="412" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">3.76%</text>
+<text x="59" y="461" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">16×16   /   2</text>
+<rect x="241" y="434" width="204" height="40" fill="#007966" rx="7"/>
+<text x="343" y="461" font-size="18" fill="#fff" font-weight="670" text-anchor="middle">13.35%</text>
+<rect x="459" y="434" width="204" height="40" fill="#007966" rx="7"/>
+<text x="561" y="461" font-size="18" fill="#fff" font-weight="670" text-anchor="middle">13.08%</text>
+<rect x="677" y="434" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="779" y="461" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">4.76%</text>
+<rect x="895" y="434" width="204" height="40" fill="#9bdbcd" rx="7"/>
+<text x="997" y="461" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">4.99%</text>
+<text x="59" y="510" font-size="18" fill="#16344b" font-weight="630" text-anchor="start">8×8   /   2</text>
+<rect x="241" y="483" width="204" height="40" fill="#ceede7" rx="7"/>
+<text x="343" y="510" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">1.82%</text>
+<rect x="459" y="483" width="204" height="40" fill="#ceede7" rx="7"/>
+<text x="561" y="510" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">1.74%</text>
+<rect x="677" y="483" width="204" height="40" fill="#faeadc" rx="7"/>
+<text x="779" y="510" font-size="18" fill="#b65321" font-weight="670" text-anchor="middle">-0.11%</text>
+<rect x="895" y="483" width="204" height="40" fill="#eef4f7" rx="7"/>
+<text x="997" y="510" font-size="18" fill="#16344b" font-weight="670" text-anchor="middle">0.26%</text>
+<text x="37" y="581" font-size="17" fill="#506982" font-weight="500" text-anchor="start">正值表示更快，负值表示更慢。28 组结果与旧版逐位一致。计时只包含权重梯度。</text>
+</g>
+</svg>

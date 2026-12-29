@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from copy import deepcopy
 import json
+import random
 
 import pytest
 
@@ -344,3 +345,175 @@ def test_invalid_validation_projection(n, budget):
     with pytest.raises(ValueError):
         plan_training_energy(_runs(), expected_steps=8, expected_validations=n,
                              validation_budget_mib=budget)
+
+
+def _load_runs(saved=(.7, .95, 1., 1.05), replay=(.94, .98, 1.07, 1.08)):
+    reports = []
+    for name, loads in (("saved", saved), ("replay", replay)):
+        for i, ms in enumerate(loads):
+            r = _trial(name, i)
+            r["results"][name][0]["train"]["load_ms"] = 4 * ms
+            reports.append(r)
+    return reports
+
+
+def test_match_training_load_and_cli(tmp_path):
+    rows = _load_runs()
+    for report in rows:
+        report["collation"] = "native_pinned"
+    for report in rows[4:7]:
+        epoch, = report["results"]["replay"]
+        epoch["train"]["energy_J"] = 26
+        epoch["total_J"] = 27
+    base = plan_training_energy(rows, expected_steps=4)
+    assert base["trials"] == 4
+    assert base["load"]["common_range_ms"] == [.94, 1.05]
+    p = plan_training_energy(rows, expected_steps=4, target_load_ms=1, expected_validations=2)
+    assert p["trials"] == 3 and p["chosen"] == "saved"
+    assert p["load"]["tolerance_ms"] == .1
+    assert p["load"]["policies"]["replay"]["matched_range_ms"] == [.94, 1.07]
+    assert p["load"]["policies"]["replay"]["in_window"] == 4
+    assert p["load"]["policies"]["saved"]["in_window"] == 3
+    assert p["candidates"]["replay"]["energy_J"] == 28
+    assert p["stability"]["wins"] == {"saved": p["stability"]["draws"], "replay": 0}
+    files = []
+    for i, report in enumerate(rows):
+        f = tmp_path / f"trial{i}.json"
+        f.write_text(json.dumps(report))
+        files.append(str(f))
+    out = tmp_path / "plan.json"
+    main([*reversed(files), "--match", "collation=native_pinned",
+          "--expected-steps", "4", "--target-load-ms", "1",
+          "--load-tolerance-ms", ".1", "--expected-validations", "2", "--output", str(out)])
+    assert json.loads(out.read_text()) == p
+
+
+def test_match_keeps_bracketing_trials_and_window_caps():
+    rows = _load_runs((.90, 1.03, 1.4, 1.5), (.90, 1.01, 1.02, 1.03))
+    epoch, = rows[-1]["results"]["replay"]
+    epoch["train"]["energy_J"] = 200.
+    epoch["total_J"] = 201.
+    p = plan_training_energy(rows, expected_steps=4, target_load_ms=1., energy_budget_j=35.)
+    replay = p["load"]["policies"]["replay"]
+    assert replay["matched_range_ms"] == [.9, 1.01] and p["trials"] == 2
+    assert p["chosen"] == "saved"
+    assert p["candidates"]["replay"]["energy_J"] == 15.
+    assert p["candidates"]["replay"]["maxima"]["energy_J"] == 200.
+    assert p["stability"]["wins"] == {"saved": p["stability"]["draws"]}
+
+
+def test_load_matching_preserves_graph_startup_and_validation_caps():
+    rows = _runs()
+    for r, load in zip(rows, (.9, 1.02, 1.3, .9, 1.01, 1.1)):
+        epoch, = next(iter(r["results"].values()))
+        epoch["train"]["load_ms"] = 4 * load
+    rows[-1]["results"]["graph_sgd"][0]["validation"]["peak_reserved_MiB"] = 80.
+    opts = dict(expected_steps=40, expected_validations=3, target_load_ms=1.)
+    state = random.getstate()
+    p = plan_training_energy(rows, **opts)
+    assert state == random.getstate()
+    assert p["shortlist"] == ["graph_sgd"]
+    assert p["candidates"]["graph_sgd"]["energy_J"] == 16 * 10 + 8 + 3
+    assert p["candidates"]["graph_sgd"]["active_seconds"] == 3 * 10 + 2 + 3 * 4
+    capped = plan_training_energy(rows, **opts, validation_budget_mib=64)
+    assert capped["shortlist"] == ["saved"]
+    assert capped["candidates"]["graph_sgd"]["exceeded"] == ["validation_mib"]
+
+
+def test_load_matching_balances_unequal_trials_and_inclusive_decimal_radius():
+    rows = _load_runs((.7, .82), (.79, .84, .81))
+    with pytest.raises(ValueError, match="equal"):
+        plan_training_energy(rows, expected_steps=4)
+    p = plan_training_energy(rows, expected_steps=4, target_load_ms=.8, load_tolerance_ms=.1)
+    assert p["trials"] == 2
+    assert p["load"]["policies"]["replay"]["matched_range_ms"] == [.79, .81]
+    assert p["load"]["policies"]["replay"]["excluded"] == 1
+    assert p["shortlist"] == ["saved", "replay"]
+    assert p["chosen"] == "replay"
+
+
+def test_zero_load_and_out_of_window_integrity():
+    rows = _load_runs((0., 0., 1.), (0., 0., .5))
+    args = dict(expected_steps=4, target_load_ms=0.)
+    p = plan_training_energy(rows, **args)
+    assert p["trials"] == 2 and p["load"]["tolerance_ms"] == 0.
+    rows[-1]["results"]["replay"][0]["train"]["input_sha256"] = "f"*64
+    with pytest.raises(ValueError, match="input streams"):
+        plan_training_energy(rows, **args)
+
+
+def test_load_across_epochs_and_uncertain_selection():
+    rows = _load_runs((1., 1., 1.), (1., 1., 1.))
+    for i, report in enumerate(rows):
+        report["epochs"] = 2
+        epochs, = report["results"].values()
+        epochs.append(deepcopy(epochs[0]))
+        for j, epoch in enumerate(epochs):
+            tr = epoch["train"]
+            tr["load_ms"] = 2 + 4 * j
+            if i < 3:
+                tr["energy_J"] = (4., 13., 22.)[i]
+                epoch["total_J"] = tr["energy_J"] + 1.
+            epoch["validation"]["load_ms"] = 80
+    args = dict(expected_steps=4, target_load_ms=1., load_tolerance_ms=0.)
+    p = plan_training_energy(rows, **args)
+    assert p == plan_training_energy(rows[::-1], **args)
+    assert p["chosen"] == "saved" and p["load"]["common_range_ms"] == [1., 1.]
+    assert min(p["stability"]["wins"].values()) > 0
+    assert sum(p["stability"]["wins"].values()) == p["stability"]["draws"]
+
+
+def test_load_unavailable_or_no_common_support():
+    old = _runs()
+    assert plan_training_energy(old, expected_steps=4)["load"]["common_range_ms"] is None
+    with pytest.raises(ValueError, match="load_ms"):
+        plan_training_energy(old, expected_steps=4, target_load_ms=.5)
+    rows = _load_runs((1., 1.1), (1.2, 1.3))
+    assert plan_training_energy(rows, expected_steps=4)["load"]["common_range_ms"] is None
+    with pytest.raises(ValueError, match="range"):
+        plan_training_energy(rows, expected_steps=4, target_load_ms=1.2, load_tolerance_ms=.5)
+    with pytest.raises(ValueError, match="window"):
+        plan_training_energy(_load_runs(), expected_steps=4, target_load_ms=1, load_tolerance_ms=.04)
+    with pytest.raises(ValueError, match="window"):
+        plan_training_energy(_load_runs(), expected_steps=4, target_load_ms=.99, load_tolerance_ms=.06)
+
+
+@pytest.mark.parametrize("x,r", [(False, .1), (-1, .1), (float("nan"), 0.), (1, -1),
+                                (1, True), (1, float("inf")), (None, .1)])
+def test_invalid_load_request(x, r):
+    with pytest.raises(ValueError):
+        plan_training_energy(_load_runs(), expected_steps=4, target_load_ms=x, load_tolerance_ms=r)
+
+
+@pytest.mark.parametrize("x", [True, float("nan"), -1., "4", 4001])
+def test_invalid_train_load_cost(x):
+    rows = _load_runs()
+    rows[0]["results"]["saved"][0]["train"]["load_ms"] = x
+    with pytest.raises(ValueError):
+        plan_training_energy(rows, expected_steps=4, target_load_ms=1.)
+
+
+def test_distinguish_legacy_and_current_collation():
+    old = _load_runs()
+    numpy = [dict(r, collation="numpy") for r in old]
+    native = [dict(r, collation="native_pinned") for r in old]
+    for reports in (old + native, numpy + native):
+        with pytest.raises(ValueError, match="collation"):
+            plan_training_energy(reports, expected_steps=4, target_load_ms=1.)
+    p = plan_training_energy(old + numpy + native, expected_steps=4, target_load_ms=1.,
+                             workload={"collation": "native_pinned"})
+    assert p["trials"] == 3 and p["measured_workload"]["collation"] == "native_pinned"
+    with pytest.raises(ValueError, match="no matching"):
+        plan_training_energy(old, expected_steps=4, workload={"collation": "numpy"})
+    tv = [dict(r, cifar_loader="torchvision", collation="torchvision") for r in old]
+    assert plan_training_energy(tv, expected_steps=4)["options"]["cifar_loader"] == "torchvision"
+
+
+@pytest.mark.parametrize("collation,loader,workers", [
+    ("unknown", "batch", 0), ("native_pinned", "batch", 2), (None, "batch", 0),
+    ("torchvision", "batch", 0), ("native_pinned", "torchvision", 0), ("numpy", "torchvision", 0),
+])
+def test_collation_consistency(collation, loader, workers):
+    rows = [dict(r, collation=collation, cifar_loader=loader, workers=workers) for r in _load_runs()]
+    with pytest.raises(ValueError, match="collation"):
+        plan_training_energy(rows, expected_steps=4)

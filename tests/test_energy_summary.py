@@ -19,6 +19,16 @@ def fixture(method):
                 results={method: [epoch(4, 1., 5.), epoch(3, 3., 20.)]})
 
 
+def test_collation_labels_must_match_even_across_versions():
+    a, b = fixture("saved"), fixture("torch")
+    a["collation"] = "native_pinned"
+    for alternate in (b, dict(b, collation="numpy")):
+        with pytest.raises(ValueError, match="collation"):
+            summarize([a, alternate])
+    b["collation"] = "native_pinned"
+    assert summarize([a, b])["settings"]["collation"] == "native_pinned"
+
+
 def test_pool_counts_not_mean_rates_and_reject_overwrite(tmp_path):
     reports = [fixture(k) for k in ("torch", "saved")]
     paths = []

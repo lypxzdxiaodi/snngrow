@@ -91,10 +91,13 @@ def summarize(reports):
     settings, expected, methods = None, None, {}
     for report in reports:
         config = {k: report[k] for k in _SETTINGS}
+        if "collation" in report:
+            config["collation"] = report["collation"]
         if settings is None:
             settings = config
         if config != settings:
-            changed = [k for k in _SETTINGS if config[k] != settings[k]]
+            changed = sorted(k for k in config.keys() | settings.keys()
+                             if k not in config or k not in settings or config[k] != settings[k])
             raise ValueError(f"incompatible settings {changed}")
         if not report["results"]:
             raise ValueError("empty report")

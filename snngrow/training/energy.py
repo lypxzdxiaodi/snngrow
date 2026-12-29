@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Offline execution selection for matched, paced FP32 CIFAR benchmarks."""
+from hashlib import sha256
 import math
+import random
 from statistics import median
+from typing import NamedTuple, Optional
 
 from .registry import _BUILTINS
 
@@ -61,6 +64,15 @@ def _settings(report):
             or max(config["seed"], config["validation_seed"]) >= 2**32
             or any(not isinstance(config[k], str) or not config[k].strip() for k in _STRINGS)):
         raise ValueError("invalid benchmark configuration")
+    # Legacy reports do not identify the actual batch implementation.
+    # Keep the field absent so they never pool with explicit measurements.
+    if "collation" in report:
+        mode = report["collation"]
+        if (mode not in ("native_pinned", "numpy", "torchvision")
+                or (mode == "torchvision") != (config["cifar_loader"] == "torchvision")
+                or (mode == "native_pinned" and config["workers"])):
+            raise ValueError("inconsistent benchmark collation, loader or workers")
+        config["collation"] = mode
     if any(k in report for k in _ARCH):
         config.update({k: report[k] for k in _ARCH})
         if (config["profile"] != "full" or config["neuron"] not in ("if", "plif")
@@ -135,19 +147,31 @@ def _sample(config, name, rows, steps, validations):
     estimates = (project(joules, setup_j, "energy_J"),
                  project(active, setup_time, "active_seconds"),
                  project(wall, setup_time, "seconds"), peak, capture, val_peak)
-    return signature, tuple(timings), estimates
+    load = None
+    if all("load_ms" in e["train"] for e in rows):
+        times = [_positive(e["train"]["load_ms"], zero=True) for e in rows]
+        if any(ms > 1000 * e["train"]["active_seconds"] for ms, e in zip(times, rows)):
+            raise ValueError("train.load_ms exceeds the active training window")
+        load = _positive(sum(times) / updates, zero=True)
+    return signature, tuple(timings), estimates, load
+
+
+class _Probe(NamedTuple):
+    load_ms: Optional[float]
+    tie: bytes
+    estimate: tuple
 
 
 def _measurements(reports, workload, steps, validations):
     if workload is not None and (not isinstance(workload, dict) or not workload
-                                 or workload.keys() - set(_SETTINGS + _ARCH)):
+                                 or workload.keys() - set(_SETTINGS + _ARCH + ("collation",))):
         raise ValueError("match a nonempty subset of benchmark workload fields")
     samples = {k: [] for k in _POLICIES}
     seen = set()
     settings = reference = None
     for report in reports:
         config = _settings(report)
-        if workload and any(type(config.get(k)) is not type(v) or config[k] != v
+        if workload and any(k not in config or type(config[k]) is not type(v) or config[k] != v
                             for k, v in workload.items()):
             continue
         if settings is not None and config != settings:
@@ -162,7 +186,7 @@ def _measurements(reports, workload, steps, validations):
                 or sorted(report["methods"]) != sorted(results)):
             raise ValueError("recorded methods do not match measurements")
         for name, rows in results.items():
-            signature, timings, estimates = _sample(config, name, rows, steps, validations)
+            signature, timings, estimates, load = _sample(config, name, rows, steps, validations)
             if reference is not None and reference != signature:
                 raise ValueError("unmatched input streams")
             reference = signature
@@ -170,13 +194,13 @@ def _measurements(reports, workload, steps, validations):
             if (name, timings) in seen:
                 raise ValueError(f"duplicate {name} measurement")
             seen.add((name, timings))
-            samples[name].append(estimates)
+            tie = sha256(repr(timings).encode()).digest()
+            samples[name].append(_Probe(load, tie, estimates))
     if settings is None:
         raise ValueError("no matching workload")
     samples = {k: v for k, v in samples.items() if v}
-    count = len(samples.get("saved", ()))
-    if len(samples) < 2 or count < 2 or any(len(v) != count for v in samples.values()):
-        raise ValueError("need saved and at least one alternative with equal trials, >=2 each")
+    if "saved" not in samples or len(samples) < 2 or any(len(v) < 2 for v in samples.values()):
+        raise ValueError("need saved and at least one alternative with >=2 trials each")
     batches, size = reference[0][1][:2]
     window = None
     if all(val[:2] == (batches, size) for _, val in reference):
@@ -184,7 +208,85 @@ def _measurements(reports, workload, steps, validations):
                       full_split=size == settings["val_size"] if "val_size" in settings else None)
     elif validations:
         raise ValueError("inconsistent validation window sizes")
-    return settings, samples, count, window
+    return settings, samples, window
+
+
+def _load_window(samples, target, tolerance):
+    # Match complete independent launches. Keep every in-window launch for
+    # budget checks even when median comparisons need a smaller balanced set.
+    if target is None and len({len(v) for v in samples.values()}) != 1:
+        raise ValueError("need equal trial counts without a load target")
+    windows, profiles = {}, {}
+    for name, trials in samples.items():
+        loads = [t.load_ms for t in trials if t.load_ms is not None]
+        observed = [min(loads), max(loads)] if len(loads) == len(trials) else None
+        if target is None:
+            window = trials
+        else:
+            if observed is None:
+                raise ValueError(f"{name} needs train.load_ms for every epoch")
+            if not observed[0] <= target <= observed[1]:
+                raise ValueError(f"target load {target} ms outside {name} range {observed} ms")
+            # Account for roundoff at a decimal boundary (e.g. 0.8 - 0.7).
+            window = [t for t in trials if abs(t.load_ms - target) <= tolerance
+                      or math.isclose(abs(t.load_ms - target), tolerance, rel_tol=1e-12)]
+            # The digest breaks equal-distance ties independently of input file order.
+            window.sort(key=lambda t: (abs(t.load_ms - target), t.tie))
+            if (len(window) < 2 or not any(t.load_ms <= target for t in window)
+                    or not any(t.load_ms >= target for t in window)):
+                raise ValueError(f"{name} needs >=2 trials spanning {target} ms "
+                                 f"within the load window +/-{tolerance} ms")
+        windows[name] = window
+        profiles[name] = dict(trials=len(trials), observed_range_ms=observed, in_window=len(window))
+
+    count = min(map(len, windows.values()))
+    balanced, support = {}, {}
+    for name, window in windows.items():
+        nearest = window[:count]
+        if target is not None:
+            # Retain a bracketing pair even when every nearest point lies
+            # on one side. Exact target observations need no interpolation.
+            if all(t.load_ms < target for t in nearest):
+                nearest[-1] = next(t for t in window if t.load_ms >= target)
+            elif all(t.load_ms > target for t in nearest):
+                nearest[-1] = next(t for t in window if t.load_ms <= target)
+        loads = [t.load_ms for t in nearest]
+        complete = None not in loads
+        profiles[name].update(matched_range_ms=[min(loads), max(loads)] if complete else None,
+                              matched_median_ms=median(loads) if complete else None,
+                              excluded=len(samples[name]) - count)
+        balanced[name] = [t.estimate for t in nearest]
+        support[name] = [t.estimate for t in window]
+    ranges = [p["observed_range_ms"] for p in profiles.values()]
+    common = None
+    if all(ranges):
+        low, high = max(r[0] for r in ranges), min(r[1] for r in ranges)
+        if low <= high:
+            common = [low, high]
+    return balanced, support, count, dict(target_ms=target, tolerance_ms=tolerance,
+                                          common_range_ms=common, policies=profiles)
+
+
+def _choose(scores, slowdown):
+    fastest = min(active for _, active in scores.values())
+    close = [k for k, (_, active) in scores.items() if active <= fastest * (1 + slowdown)]
+    return min(close, key=scores.get), close
+
+
+def _stability(samples, eligible, slowdown, draws=256):
+    # Resample whole launches, retaining time/energy covariance and observed
+    # hard-budget exclusions. Use a local RNG so model training is unaffected.
+    rng = random.Random(0)
+    rows = {name: sorted(samples[name]) for name in eligible}
+    wins = dict.fromkeys(eligible, 0)
+    for _ in range(draws):
+        scores = {}
+        for name, trials in rows.items():
+            sample = rng.choices(trials, k=len(trials))
+            scores[name] = (median(t[0] for t in sample), median(t[1] for t in sample))
+        best, _ = _choose(scores, slowdown)
+        wins[best] += 1
+    return dict(draws=draws, wins=wins, seed=0)
 
 
 def _pareto(predictions, eligible):
@@ -200,17 +302,29 @@ def _pareto(predictions, eligible):
 def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown=.03,
                          train_budget_mib=None, setup_budget_mib=None,
                          expected_validations=0, validation_budget_mib=None,
+                         target_load_ms=None, load_tolerance_ms=None,
                          energy_budget_j=None, active_budget_s=None, wall_budget_s=None):
     """Choose packed SGD execution for one measured FP32 CIFAR workload.
 
     Match exact report fields, e.g. workload={"model": "sew_resnet18", "batch": 64}.
     Never interpolate. Supply independent reports from the same build, GPU and
     power settings, with >=2 trials each for saved and replay and/or graph_sgd.
+    Reports must agree on collation, including whether it was recorded.
     Compare full training batches only. Include one cold setup per projection.
-    Gross board energy and wall time include pacing; active time omits waits.
+    Gross board energy and wall time include pacing. Active time includes
+    blocking input loads and excludes pacing.
     Each expected validation repeats the measured window, even for a partial
     split. Average epochs within each launch. Zero omits validation costs.
     Validation input signatures must match in either case.
+
+    target_load_ms matches blocking data-loader time per training update.
+    Provide one independent launch per trial. Every policy must span the
+    target with >=2 observations in the inclusive window (default +/-10%).
+    Compare equal counts nearest the target while retaining coverage.
+    Absolute budgets and energy ranges include all trials within the window.
+    No energy correction is applied. Validation and capture costs stay paired
+    with their measured launch. Omit the target to use all reports with
+    equal trial counts. The shortlist meets both budgets and max_slowdown.
 
     Absolute budgets use the largest observed projection per policy, not a
     guarantee for future runs. Memory is PyTorch reserved MiB. Among feasible
@@ -220,9 +334,18 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
     Among policies within absolute budgets, pareto minimizes median energy,
     active and wall times, and maximum reserved memory across charged phases.
     energy_overlap flags other feasible policies whose observed projection
-    ranges intersect the winner's. These ranges are not confidence intervals.
+    ranges intersect the winner's. Stability counts bootstrap selections
+    conditional on the matched launches and hard budget decisions. Treat
+    counts as sensitivity diagnostics, especially with few observations.
     """
     _count(expected_steps)
+    if target_load_ms is not None:
+        _positive(target_load_ms, zero=True)
+        if load_tolerance_ms is None:
+            load_tolerance_ms = .1 * target_load_ms
+        _positive(load_tolerance_ms, zero=True)
+    elif load_tolerance_ms is not None:
+        raise ValueError("load_tolerance_ms requires target_load_ms")
     _count(expected_validations, 0)
     if not expected_validations and validation_budget_mib is not None:
         raise ValueError("validation budget requires a positive expected_validations")
@@ -234,19 +357,21 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
         if budget is not None:
             _positive(budget)
     try:
-        settings, samples, count, window = _measurements(
-            reports, workload, expected_steps, expected_validations)
+        settings, raw, window = _measurements(reports, workload, expected_steps, expected_validations)
+        samples, support, count, load = _load_window(raw, target_load_ms, load_tolerance_ms)
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError(f"incomplete or invalid benchmark reports: {exc}") from exc
 
     predictions, eligible = {}, []
     for name, rows in samples.items():
-        energy, active, wall, train, setup, validation = zip(*rows)
+        energy, active, wall, train, setup, validation = zip(*support[name])
+        balanced_energy, balanced_active, balanced_wall, *_ = zip(*rows)
         maxima = dict(energy_J=max(energy), active_seconds=max(active), wall_seconds=max(wall),
                       train_mib=max(train), setup_mib=max(setup), validation_mib=max(validation))
         exceeded = [k for k, v in limits.items() if v is not None and maxima[k] > v]
-        predictions[name] = dict(energy_J=median(energy), active_seconds=median(active),
-                                 wall_seconds=median(wall), range_J=[min(energy), max(energy)],
+        predictions[name] = dict(energy_J=median(balanced_energy),
+                                 active_seconds=median(balanced_active),
+                                 wall_seconds=median(balanced_wall), range_J=[min(energy), max(energy)],
                                  train_mib=max(train), setup_mib=max(setup),
                                  validation_mib=max(validation),
                                  peak_mib=max(max(train), max(setup), max(validation)),
@@ -256,9 +381,8 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
     if not eligible:
         violations = {k: p["exceeded"] for k, p in predictions.items()}
         raise ValueError(f"no measured policy fits budgets: {violations}")
-    fastest = min(predictions[k]["active_seconds"] for k in eligible)
-    close = [k for k in eligible if predictions[k]["active_seconds"] <= fastest * (1 + max_slowdown)]
-    best = min(close, key=lambda k: (predictions[k]["energy_J"], predictions[k]["active_seconds"]))
+    scores = {k: (predictions[k]["energy_J"], predictions[k]["active_seconds"]) for k in eligible}
+    best, shortlist = _choose(scores, max_slowdown)
     graph = best == "graph_sgd"
     low, high = predictions[best]["range_J"]
     overlap = [k for k in eligible if k != best and predictions[k]["range_J"][0] <= high
@@ -266,6 +390,7 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
     return dict(chosen=best, trials=count, expected_steps=expected_steps, candidates=predictions,
                 expected_validations=expected_validations, validation_window=window,
                 pareto=_pareto(predictions, eligible), energy_overlap=overlap,
+                load=load, shortlist=shortlist, stability=_stability(samples, eligible, max_slowdown),
                 measured_workload=settings, max_slowdown=max_slowdown, budgets=limits,
                 options=dict(graph_policy="sgd" if graph else "eager", compact_pool=graph,
                              memory_efficient=best == "replay", cifar_loader=settings["cifar_loader"]))

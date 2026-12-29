@@ -35,6 +35,10 @@ def main(argv=None):
                         help="repetitions of the measured validation window, possibly partial")
     parser.add_argument("--validation-budget-mib", type=float,
                         help="maximum reserved MiB during requested validation windows")
+    parser.add_argument("--target-load-ms", type=float,
+                        help="match measured blocking loader milliseconds per training update")
+    parser.add_argument("--load-tolerance-ms", type=float,
+                        help="inclusive radius around target load (default 10%% of target)")
     parser.add_argument("--max-slowdown", type=float, default=.03)
     parser.add_argument("--train-budget-mib", type=float)
     parser.add_argument("--setup-budget-mib", type=float)
@@ -50,6 +54,8 @@ def main(argv=None):
         choice = plan_training_energy(reports, expected_steps=opts.expected_steps,
                                       workload=_match(opts.match, reports),
                                       max_slowdown=opts.max_slowdown,
+                                      target_load_ms=opts.target_load_ms,
+                                      load_tolerance_ms=opts.load_tolerance_ms,
                                       expected_validations=opts.expected_validations,
                                       validation_budget_mib=opts.validation_budget_mib,
                                       train_budget_mib=opts.train_budget_mib,

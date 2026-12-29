@@ -257,6 +257,20 @@ std::vector<at::Tensor> temporal_backward_cuda(
         }
         for (auto n = p.spatial; n > 1; n >>= 1) ++shift;
     }
+    // A sum over the full sequence supplies one scalar at every position.
+    // Shifting any valid nonnegative int64 offset by 63 selects element
+    // zero. Preserve storage_offset and do not allocate a dense dSpike.
+    if (!pooled && ds && ds->device() == v.device() && ds->layout() == at::kStrided &&
+        ds->scalar_type() == at::kFloat && ds->sizes() == v.sizes() && !ds->is_neg() &&
+        ds->numel() > 1) {
+        bool scalar = true;
+        for (int64_t d = 0; d < ds->dim(); ++d)
+            if (ds->size(d) > 1 && ds->stride(d) != 0) scalar = false;
+        if (scalar) {
+            pooled = true;
+            shift = 63;
+        }
+    }
     const auto spike_grad = pooled ? *ds : operand(v, ds, v.sizes());
     const auto state_grad = operand(v, dv, v.sizes().slice(1));
     const int grid = p.frame ? std::min<int64_t>((p.frame - 1) / threads + 1, 65535) : 0;

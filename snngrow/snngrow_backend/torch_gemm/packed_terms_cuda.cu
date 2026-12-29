@@ -230,12 +230,15 @@ __device__ __forceinline__ unsigned classify_channels(
     // For pairs a single overlap ballot spans all 32 input channels.
     const int lane = threadIdx.x % 32;
     const int first = (lane % chunk) * lines + (threadIdx.x / 32) * 4 * S;
+    // Select the overlap plane once per lane for the whole stripe.
+    // Both half-warps still compare the union with the intersection.
+    const unsigned* overlap = (S == 2 && lane < 16) ? tile[1] : tile[Streams - 1];
     unsigned differences = 0, active = 0;
     #pragma unroll
     for (int r = 0; r < 3 * S + 3; ++r) {
         const unsigned last = tile[Streams - 1][first + r];
         differences |= tile[0][first + r] ^ last;
-        active |= (S == 2 && lane < 16) ? tile[1][first + r] : last;
+        active |= overlap[first + r];
     }
     planes = __ballot_sync(0xffffffffu, active != 0);
     return __ballot_sync(0xffffffffu, differences == 0);
@@ -607,10 +610,10 @@ __global__ void rows(Terms p, const Scalar* __restrict__ w, float* __restrict__ 
             // once per warp, avoiding two or three tests per input channel.
             // The gates themselves remain exact for every output position.
             if (tied == 0 && planes == 0xffffffffu) {
-                // Four channels keep the two-stream gate issue loop full.
-                // Three streams need more predicates per channel.
-                constexpr int dense_unroll = triple ? 2 : 4;
-                #pragma unroll dense_unroll
+                // Issue four independent channel loads per group for both
+                // tiles. Each output still consumes taps and streams in
+                // order. Keep the shorter loops for mixed or sparse tiles.
+                #pragma unroll 4
                 for (int c = 0; c < chunk; ++c) {
                     if constexpr (triple)
                         add_triple_channel<3>(sum, filter, tile, c, y, x);
