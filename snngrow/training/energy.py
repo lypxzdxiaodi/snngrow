@@ -91,7 +91,7 @@ def _phase(config, row, train):
     return n, samples, _fingerprint(row["input_sha256"])
 
 
-def _sample(config, name, rows, steps):
+def _sample(config, name, rows, steps, validations):
     if not isinstance(rows, list) or len(rows) != config["epochs"]:
         raise ValueError("incomplete epoch sequence")
     graph = name == "graph_sgd"
@@ -123,14 +123,22 @@ def _sample(config, name, rows, steps):
     setup_time = _positive(setup["seconds"]) if graph else 0
     setup_j = _positive(setup["energy_J"]) if graph else 0
     capture = _positive(setup["peak_reserved_MiB"]) if graph else 0
-    # Add startup to each independent launch before taking medians or maxima.
-    estimates = (_positive(joules * steps / updates + setup_j),
-                 _positive(active * steps / updates + setup_time),
-                 _positive(wall * steps / updates + setup_time), peak, capture)
+    # Preserve within-launch covariance. Project one startup and repeated
+    # validation windows before taking medians or enforcing worst-run caps.
+    def project(train, startup, metric):
+        total = train * steps / updates + startup
+        if validations:
+            total += sum(e["validation"][metric] for e in rows) * validations / len(rows)
+        return _positive(total)
+
+    val_peak = max(e["validation"]["peak_reserved_MiB"] for e in rows) if validations else 0
+    estimates = (project(joules, setup_j, "energy_J"),
+                 project(active, setup_time, "active_seconds"),
+                 project(wall, setup_time, "seconds"), peak, capture, val_peak)
     return signature, tuple(timings), estimates
 
 
-def _measurements(reports, workload, steps):
+def _measurements(reports, workload, steps, validations):
     if workload is not None and (not isinstance(workload, dict) or not workload
                                  or workload.keys() - set(_SETTINGS + _ARCH)):
         raise ValueError("match a nonempty subset of benchmark workload fields")
@@ -154,7 +162,7 @@ def _measurements(reports, workload, steps):
                 or sorted(report["methods"]) != sorted(results)):
             raise ValueError("recorded methods do not match measurements")
         for name, rows in results.items():
-            signature, timings, estimates = _sample(config, name, rows, steps)
+            signature, timings, estimates = _sample(config, name, rows, steps, validations)
             if reference is not None and reference != signature:
                 raise ValueError("unmatched input streams")
             reference = signature
@@ -169,11 +177,29 @@ def _measurements(reports, workload, steps):
     count = len(samples.get("saved", ()))
     if len(samples) < 2 or count < 2 or any(len(v) != count for v in samples.values()):
         raise ValueError("need saved and at least one alternative with equal trials, >=2 each")
-    return settings, samples, count
+    batches, size = reference[0][1][:2]
+    window = None
+    if all(val[:2] == (batches, size) for _, val in reference):
+        window = dict(batches=batches, samples=size,
+                      full_split=size == settings["val_size"] if "val_size" in settings else None)
+    elif validations:
+        raise ValueError("inconsistent validation window sizes")
+    return settings, samples, count, window
+
+
+def _pareto(predictions, eligible):
+    axes = ("energy_J", "active_seconds", "wall_seconds", "peak_mib")
+
+    def dominates(a, b):
+        return (all(a[k] <= b[k] for k in axes) and any(a[k] < b[k] for k in axes))
+
+    return [k for k in eligible
+            if not any(dominates(predictions[j], predictions[k]) for j in eligible)]
 
 
 def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown=.03,
                          train_budget_mib=None, setup_budget_mib=None,
+                         expected_validations=0, validation_budget_mib=None,
                          energy_budget_j=None, active_budget_s=None, wall_budget_s=None):
     """Choose packed SGD execution for one measured FP32 CIFAR workload.
 
@@ -182,34 +208,48 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
     power settings, with >=2 trials each for saved and replay and/or graph_sgd.
     Compare full training batches only. Include one cold setup per projection.
     Gross board energy and wall time include pacing; active time omits waits.
-    Validation is checked for matching inputs but excluded from the estimates.
+    Each expected validation repeats the measured window, even for a partial
+    split. Average epochs within each launch. Zero omits validation costs.
+    Validation input signatures must match in either case.
 
     Absolute budgets use the largest observed projection per policy, not a
     guarantee for future runs. Memory is PyTorch reserved MiB. Among feasible
     policies near the best median active time, minimize median joules. Apply
     options to a Trainer configured for the same measured_workload.
+
+    Among policies within absolute budgets, pareto minimizes median energy,
+    active and wall times, and maximum reserved memory across charged phases.
+    energy_overlap flags other feasible policies whose observed projection
+    ranges intersect the winner's. These ranges are not confidence intervals.
     """
     _count(expected_steps)
+    _count(expected_validations, 0)
+    if not expected_validations and validation_budget_mib is not None:
+        raise ValueError("validation budget requires a positive expected_validations")
     _positive(max_slowdown, zero=True)
     limits = dict(energy_J=energy_budget_j, active_seconds=active_budget_s,
-                  wall_seconds=wall_budget_s, train_mib=train_budget_mib, setup_mib=setup_budget_mib)
+                  wall_seconds=wall_budget_s, train_mib=train_budget_mib, setup_mib=setup_budget_mib,
+                  validation_mib=validation_budget_mib)
     for budget in limits.values():
         if budget is not None:
             _positive(budget)
     try:
-        settings, samples, count = _measurements(reports, workload, expected_steps)
+        settings, samples, count, window = _measurements(
+            reports, workload, expected_steps, expected_validations)
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError(f"incomplete or invalid benchmark reports: {exc}") from exc
 
     predictions, eligible = {}, []
     for name, rows in samples.items():
-        energy, active, wall, train, setup = zip(*rows)
+        energy, active, wall, train, setup, validation = zip(*rows)
         maxima = dict(energy_J=max(energy), active_seconds=max(active), wall_seconds=max(wall),
-                      train_mib=max(train), setup_mib=max(setup))
+                      train_mib=max(train), setup_mib=max(setup), validation_mib=max(validation))
         exceeded = [k for k, v in limits.items() if v is not None and maxima[k] > v]
         predictions[name] = dict(energy_J=median(energy), active_seconds=median(active),
                                  wall_seconds=median(wall), range_J=[min(energy), max(energy)],
                                  train_mib=max(train), setup_mib=max(setup),
+                                 validation_mib=max(validation),
+                                 peak_mib=max(max(train), max(setup), max(validation)),
                                  maxima=maxima, exceeded=exceeded)
         if not exceeded:
             eligible.append(name)
@@ -220,7 +260,12 @@ def plan_training_energy(reports, *, expected_steps, workload=None, max_slowdown
     close = [k for k in eligible if predictions[k]["active_seconds"] <= fastest * (1 + max_slowdown)]
     best = min(close, key=lambda k: (predictions[k]["energy_J"], predictions[k]["active_seconds"]))
     graph = best == "graph_sgd"
+    low, high = predictions[best]["range_J"]
+    overlap = [k for k in eligible if k != best and predictions[k]["range_J"][0] <= high
+               and predictions[k]["range_J"][1] >= low]
     return dict(chosen=best, trials=count, expected_steps=expected_steps, candidates=predictions,
+                expected_validations=expected_validations, validation_window=window,
+                pareto=_pareto(predictions, eligible), energy_overlap=overlap,
                 measured_workload=settings, max_slowdown=max_slowdown, budgets=limits,
                 options=dict(graph_policy="sgd" if graph else "eager", compact_pool=graph,
                              memory_efficient=best == "replay", cifar_loader=settings["cifar_loader"]))

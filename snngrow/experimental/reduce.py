@@ -136,7 +136,10 @@ def _readout(terms, pool):
                 and all(t.shape == shape and (t._carrier is None or t._carrier.dtype == torch.float32)
                         for t in terms)
                 and hasattr(cuda_extension(), "packed_add_pool_cuda")):
-            return _AddPool.apply(tuple(t._data for t in terms), shape, *(t._carrier for t in terms))
+            from .terms import _ProjectionTerms
+            edges = ((terms.gradient,) if isinstance(terms, _ProjectionTerms)
+                     else tuple(t._carrier for t in terms))
+            return _AddPool.apply(tuple(t._data for t in terms), shape, *edges)
     pooled = pool(terms[0])
     for term in terms[1:]:
         pooled = pooled + pool(term)

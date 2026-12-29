@@ -97,7 +97,7 @@ def window(board, graph, seconds, *, duty=1/3):
     return measure(board, graph.replay, seconds, calls=INNER, duty=duty)
 
 
-def overlap_stats(counts, terms):
+def overlap_stats(counts, terms, stride=None):
     """Diagnostic on prepared dense reference counts, outside the timed path.
 
     The P9.14 full-plane kernels use eight threads per row, four rows per
@@ -105,7 +105,8 @@ def overlap_stats(counts, terms):
     Report the same geometry for all N as a fixed predictor, not a counter
     of actual instructions issued by other kernel layouts.
     """
-    stride = max(1, terms - 1)
+    if stride is None:
+        stride = max(1, terms - 1)
     overlap = counts >= 2
     rows = torch.nn.functional.pad(overlap.any(dim=-1), (1, 1))
     windows = rows.unfold(-1, 3 * stride + 3, 4 * stride)
@@ -117,7 +118,7 @@ def overlap_stats(counts, terms):
 @torch.no_grad()
 def case(board, n, terms, args, baseline=None):
     import snngrow_backend as ext
-    stride = max(1, terms - 1)
+    stride = args.dw_stride or max(1, terms - 1)
     shape = n, 64, 32, 32
     x = torch.zeros(shape, device="cuda")
     packed, dense_terms = [], []
@@ -131,13 +132,14 @@ def case(board, n, terms, args, baseline=None):
             dense_terms.append(mask.float())
         packed.append(ext.pack_cuda(mask))
         x.add_(mask)
-    stats_input = overlap_stats(x, terms)
+    stats_input = overlap_stats(x, terms, stride)
     weight = torch.randn(64 * stride, 64, 3, 3, device="cuda") / 24
     params = packed, weight, shape, (stride, stride), (1, 1), (1, 1), 1
     if args.dw:
         # Normalise dY by reduction length so FP32 reference error has
         # comparable scale across batches. Input counts stay integer.
-        grad = torch.randn_like(x) / math.sqrt(n * 32 * 32)
+        side = 32 // stride
+        grad = torch.randn(n, weight.shape[0], side, side, device=x.device) / math.sqrt(n * side * side)
 
     def current(module):
         if args.dw:
@@ -148,7 +150,8 @@ def case(board, n, terms, args, baseline=None):
 
     ordered, a = capture(lambda: current(ext))
     if args.dw:
-        dense, b = capture(lambda: torch.nn.grad.conv2d_weight(x, weight.shape, grad, padding=1))
+        dense, b = capture(lambda: torch.nn.grad.conv2d_weight(
+            x, weight.shape, grad, stride=stride, padding=1))
     else:
         dense, b = capture(lambda: torch.nn.functional.conv2d(x, weight, stride=stride, padding=1))
     torch.testing.assert_close(a, b, atol=2e-4, rtol=2e-4)
@@ -220,7 +223,8 @@ def case(board, n, terms, args, baseline=None):
     print(n, terms, med, saving, board.peak, flush=True)
     stats = {name: summary([r[name] for r in trials]) for name in names}
     factors = {name: ratio(stats[key_main], stats[name]) for name in names if name != key_main}
-    return dict(batch=n, terms=terms, input_stats=stats_input, median_mJ_per_call=med, summary=stats,
+    return dict(batch=n, terms=terms, stride=stride, out_channels=weight.shape[0],
+                input_stats=stats_input, median_mJ_per_call=med, summary=stats,
                 **{key_main + "_over": factors},
                 reduction_percent=saving, trials=trials)
 
@@ -245,10 +249,14 @@ def main(argv=None):
     parser.add_argument("--baseline", type=Path,
                         help="trusted ABI-compatible prior CUDA extension for paired replay")
     parser.add_argument("--dw", action="store_true",
-                        help="time packed dWeight and torch.nn.grad.conv2d_weight with --streams 2")
+                        help="time packed and dense dWeight for 2 streams (stride 1) or 3 (stride 2)")
+    parser.add_argument("--dw-stride", type=int, choices=(1, 2),
+                        help="fix dWeight geometry across stream counts: stride 1 (64 outputs) or 2 (128)")
     args = parser.parse_args(argv)
-    if args.dw and (args.streams != [2] or args.include_merge or args.pair or args.indexed):
-        parser.error("--dw requires --streams 2 without --include-merge, --pair or --indexed")
+    if args.dw_stride and not args.dw:
+        parser.error("--dw-stride requires --dw")
+    if args.dw and (1 in args.streams or args.include_merge or args.pair or args.indexed):
+        parser.error("--dw supports two or three streams without --include-merge, --pair or --indexed")
     if len(set(args.streams)) != len(args.streams):
         parser.error("duplicate stream count")
     if not 0 <= args.rate <= 1 or not .05 <= args.duty <= .5 or min(args.batches) <= 0:

@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="712" viewBox="0 0 1160 712" role="img" aria-labelledby="title desc">
+<title id="title">Two bit planes for weight gradients at high firing rates</title><desc id="desc">RTX 3090  /  128 frames  /  80% firing per stream  /  Four rounds  /  Thin lines show the measured energy range</desc>
+<g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif">
+<rect x="0" y="0" width="1160" height="712" fill="#f3f7fa" rx="18"/>
+<text x="32" y="44" font-size="28" fill="#16344b" font-weight="700" text-anchor="start">Two bit planes for weight gradients at high firing rates</text>
+<text x="32" y="75" font-size="18" fill="#506982" font-weight="500" text-anchor="start">RTX 3090  /  128 frames  /  80% firing per stream  /  Four rounds  /  Thin lines show the measured energy range</text>
+<rect x="22" y="94" width="1116" height="596" fill="#fff" rx="12"/>
+<text x="45" y="130" font-size="18" fill="#506982" font-weight="650" text-anchor="start">Inputs and kernel</text>
+<text x="332" y="130" font-size="18" fill="#506982" font-weight="650" text-anchor="start">Active time  ·  µs/call</text>
+<text x="743" y="130" font-size="18" fill="#506982" font-weight="650" text-anchor="start">Board energy  ·  mJ/call</text>
+<rect x="42" y="151" width="1074" height="1" fill="#dae4ed" rx="0"/>
+<text x="46" y="190" font-size="17" fill="#16344b" font-weight="650" text-anchor="start">Independent</text>
+<text x="46" y="219" font-size="16" fill="#506982" font-weight="500" text-anchor="start">2 streams · s1</text>
+<text x="46" y="248" font-size="16" fill="#506982" font-weight="500" text-anchor="start">64 → 64</text>
+<text x="189" y="185" font-size="17" fill="#506982" font-weight="680" text-anchor="start">8fad1bb</text>
+<rect x="332" y="171" width="279.4" height="16" fill="#8497ad" rx="4"/>
+<text x="675" y="185" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">1241.7</text>
+<rect x="743" y="171" width="267.5" height="16" fill="#8497ad" rx="4"/>
+<text x="1103" y="185" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">673.7</text>
+<rect x="987.2" y="178" width="44.3" height="2" fill="#16344b" rx="0"/>
+<rect x="987.2" y="174" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="1031.6" y="174" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="221" font-size="17" fill="#007966" font-weight="680" text-anchor="start">SNNGrow</text>
+<rect x="332" y="207" width="270.8" height="16" fill="#007966" rx="4"/>
+<text x="675" y="221" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">1203.6</text>
+<rect x="743" y="207" width="250.7" height="16" fill="#007966" rx="4"/>
+<text x="1103" y="221" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">631.6</text>
+<rect x="993" y="214" width="0.9" height="2" fill="#16344b" rx="0"/>
+<rect x="993" y="210" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="993.9" y="210" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="257" font-size="17" fill="#2161ad" font-weight="680" text-anchor="start">cuDNN</text>
+<rect x="332" y="243" width="209.5" height="16" fill="#2161ad" rx="4"/>
+<text x="675" y="257" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">931.3</text>
+<rect x="743" y="243" width="202.4" height="16" fill="#2161ad" rx="4"/>
+<text x="1103" y="257" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">509.9</text>
+<rect x="942" y="250" width="35.6" height="2" fill="#16344b" rx="0"/>
+<rect x="942" y="246" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="977.6" y="246" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="42" y="285" width="1074" height="1" fill="#dae4ed" rx="0"/>
+<text x="46" y="324" font-size="17" fill="#16344b" font-weight="650" text-anchor="start">Independent</text>
+<text x="46" y="353" font-size="16" fill="#506982" font-weight="500" text-anchor="start">3 streams · s2</text>
+<text x="46" y="382" font-size="16" fill="#506982" font-weight="500" text-anchor="start">64 → 128</text>
+<text x="189" y="319" font-size="17" fill="#506982" font-weight="680" text-anchor="start">8fad1bb</text>
+<rect x="332" y="305" width="146.3" height="16" fill="#8497ad" rx="4"/>
+<text x="675" y="319" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">650.1</text>
+<rect x="743" y="305" width="148.3" height="16" fill="#8497ad" rx="4"/>
+<text x="1103" y="319" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">373.5</text>
+<rect x="879.3" y="312" width="24.2" height="2" fill="#16344b" rx="0"/>
+<rect x="879.3" y="308" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="903.5" y="308" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="355" font-size="17" fill="#007966" font-weight="680" text-anchor="start">SNNGrow</text>
+<rect x="332" y="341" width="136.6" height="16" fill="#007966" rx="4"/>
+<text x="675" y="355" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">607.0</text>
+<rect x="743" y="341" width="135.7" height="16" fill="#007966" rx="4"/>
+<text x="1103" y="355" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">341.7</text>
+<rect x="877.3" y="348" width="2.1" height="2" fill="#16344b" rx="0"/>
+<rect x="877.3" y="344" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="879.3" y="344" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="391" font-size="17" fill="#2161ad" font-weight="680" text-anchor="start">cuDNN</text>
+<rect x="332" y="377" width="106.3" height="16" fill="#2161ad" rx="4"/>
+<text x="675" y="391" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">472.4</text>
+<rect x="743" y="377" width="107.7" height="16" fill="#2161ad" rx="4"/>
+<text x="1103" y="391" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">271.4</text>
+<rect x="848.5" y="384" width="17.4" height="2" fill="#16344b" rx="0"/>
+<rect x="848.5" y="380" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="865.9" y="380" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="42" y="419" width="1074" height="1" fill="#dae4ed" rx="0"/>
+<text x="46" y="458" font-size="17" fill="#16344b" font-weight="650" text-anchor="start">Identical</text>
+<text x="46" y="487" font-size="16" fill="#506982" font-weight="500" text-anchor="start">2 streams · s1</text>
+<text x="46" y="516" font-size="16" fill="#506982" font-weight="500" text-anchor="start">64 → 64</text>
+<text x="189" y="453" font-size="17" fill="#506982" font-weight="680" text-anchor="start">8fad1bb</text>
+<rect x="332" y="439" width="183" height="16" fill="#8497ad" rx="4"/>
+<text x="675" y="453" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">813.3</text>
+<rect x="743" y="439" width="170.1" height="16" fill="#8497ad" rx="4"/>
+<text x="1103" y="453" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">428.4</text>
+<rect x="910.1" y="446" width="4.8" height="2" fill="#16344b" rx="0"/>
+<rect x="910.1" y="442" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="914.9" y="442" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="489" font-size="17" fill="#007966" font-weight="680" text-anchor="start">SNNGrow</text>
+<rect x="332" y="475" width="175.6" height="16" fill="#007966" rx="4"/>
+<text x="675" y="489" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">780.4</text>
+<rect x="743" y="475" width="178.5" height="16" fill="#007966" rx="4"/>
+<text x="1103" y="489" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">449.5</text>
+<rect x="906.7" y="482" width="26.3" height="2" fill="#16344b" rx="0"/>
+<rect x="906.7" y="478" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="933" y="478" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="525" font-size="17" fill="#2161ad" font-weight="680" text-anchor="start">cuDNN</text>
+<rect x="332" y="511" width="209.4" height="16" fill="#2161ad" rx="4"/>
+<text x="675" y="525" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">930.9</text>
+<rect x="743" y="511" width="200.4" height="16" fill="#2161ad" rx="4"/>
+<text x="1103" y="525" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">504.7</text>
+<rect x="942.2" y="518" width="31.7" height="2" fill="#16344b" rx="0"/>
+<rect x="942.2" y="514" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="974" y="514" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="42" y="553" width="1074" height="1" fill="#dae4ed" rx="0"/>
+<text x="46" y="592" font-size="17" fill="#16344b" font-weight="650" text-anchor="start">Identical</text>
+<text x="46" y="621" font-size="16" fill="#506982" font-weight="500" text-anchor="start">3 streams · s2</text>
+<text x="46" y="650" font-size="16" fill="#506982" font-weight="500" text-anchor="start">64 → 128</text>
+<text x="189" y="587" font-size="17" fill="#506982" font-weight="680" text-anchor="start">8fad1bb</text>
+<rect x="332" y="573" width="146.2" height="16" fill="#8497ad" rx="4"/>
+<text x="675" y="587" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">650.0</text>
+<rect x="743" y="573" width="139.7" height="16" fill="#8497ad" rx="4"/>
+<text x="1103" y="587" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">351.8</text>
+<rect x="882.6" y="580" width="22.4" height="2" fill="#16344b" rx="0"/>
+<rect x="882.6" y="576" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="904.9" y="576" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="623" font-size="17" fill="#007966" font-weight="680" text-anchor="start">SNNGrow</text>
+<rect x="332" y="609" width="136.6" height="16" fill="#007966" rx="4"/>
+<text x="675" y="623" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">607.3</text>
+<rect x="743" y="609" width="134.7" height="16" fill="#007966" rx="4"/>
+<text x="1103" y="623" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">339.3</text>
+<rect x="877.2" y="616" width="1.8" height="2" fill="#16344b" rx="0"/>
+<rect x="877.2" y="612" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="878.9" y="612" width="1.8" height="10" fill="#16344b" rx="0"/>
+<text x="189" y="659" font-size="17" fill="#2161ad" font-weight="680" text-anchor="start">cuDNN</text>
+<rect x="332" y="645" width="106.3" height="16" fill="#2161ad" rx="4"/>
+<text x="675" y="659" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">472.5</text>
+<rect x="743" y="645" width="104.1" height="16" fill="#2161ad" rx="4"/>
+<text x="1103" y="659" font-size="17" fill="#16344b" font-weight="620" text-anchor="end">262.2</text>
+<rect x="846.1" y="652" width="17.8" height="2" fill="#16344b" rx="0"/>
+<rect x="846.1" y="648" width="1.8" height="10" fill="#16344b" rx="0"/>
+<rect x="863.9" y="648" width="1.8" height="10" fill="#16344b" rx="0"/>
+</g>
+</svg>

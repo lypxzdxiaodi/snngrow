@@ -234,3 +234,113 @@ def test_reject_incomplete_and_inconsistent_reports(change):
             report["train_batches"] += 1
     with pytest.raises(ValueError):
         plan_training_energy(rows, expected_steps=8)
+
+
+def test_measured_validation_changes_cost_and_policy(tmp_path):
+    rows = _runs()
+    for r in rows[3:]:
+        epoch, = r["results"]["graph_sgd"]
+        epoch["validation"].update(energy_J=30., peak_reserved_MiB=48.)
+        epoch["total_J"] = 46.
+    base = plan_training_energy(rows, expected_steps=40)
+    assert base["chosen"] == "graph_sgd"
+    assert base == plan_training_energy(rows, expected_steps=40, expected_validations=0)
+    assert base["candidates"]["graph_sgd"]["validation_mib"] == 0
+    plan = plan_training_energy(rows, expected_steps=40, expected_validations=2, max_slowdown=.5)
+    assert plan["chosen"] == "saved"
+    assert plan["validation_window"] == dict(batches=4, samples=16, full_split=False)
+    graph = plan["candidates"]["graph_sgd"]
+    assert graph["energy_J"] == 16 * 10 + 8 + 2 * 30
+    assert graph["active_seconds"] == 3 * 10 + 2 + 2 * 4
+    assert graph["wall_seconds"] == pytest.approx(6.001 * 12 + 2)
+    assert graph["peak_mib"] == graph["validation_mib"] == 48.
+    assert graph["train_mib"] == 12 and graph["setup_mib"] == 32
+    files = []
+    for i, row in enumerate(rows):
+        f = tmp_path / f"run{i}.json"
+        f.write_text(json.dumps(row))
+        files.append(str(f))
+    output = tmp_path / "plan.json"
+    main([*files, "--expected-steps", "40", "--expected-validations", "2",
+          "--validation-budget-mib", "47", "--output", str(output)])
+    limited = json.loads(output.read_text())
+    assert limited["chosen"] == "saved" and limited["pareto"] == ["saved"]
+    assert limited["candidates"]["graph_sgd"]["exceeded"] == ["validation_mib"]
+
+
+def test_full_validation_with_tail_and_legacy_unknown_split():
+    rows = _runs()
+    for report in rows:
+        report.update(val_size=15, eval_batches=0)
+        epoch, = next(iter(report["results"].values()))
+        epoch["validation"]["samples"] = 15
+    opts = dict(expected_steps=4, expected_validations=3)
+    plan = plan_training_energy(rows, **opts)
+    assert plan["validation_window"] == dict(batches=4, samples=15, full_split=True)
+    assert plan["candidates"]["saved"]["energy_J"] == 23
+    for report in rows:
+        for field in ("profile", "neuron", "cnf", "val_size"):
+            del report[field]
+    assert plan_training_energy(rows, **opts)["validation_window"]["full_split"] is None
+    for report in rows:
+        report["epochs"] = 2
+        epochs, = report["results"].values()
+        epochs.append(deepcopy(epochs[0]))
+        epochs[1]["train"].pop("graph_setup", None)
+        epochs[1]["validation"]["samples"] = 16
+    assert plan_training_energy(rows, expected_steps=4)["validation_window"] is None
+    with pytest.raises(ValueError, match="inconsistent validation window"):
+        plan_training_energy(rows, **opts)
+
+
+def test_validation_projection_uses_each_launch_before_reducing():
+    rows = _runs()
+    for i, report in enumerate(rows):
+        report["epochs"] = 2
+        epochs, = report["results"].values()
+        epochs.append(deepcopy(epochs[0]))
+        epochs[1]["train"].pop("graph_setup", None)
+        for j, epoch in enumerate(epochs):
+            tr, val = epoch["train"], epoch["validation"]
+            tr["energy_J"] = (10., 100., 30.)[i % 3]
+            val["energy_J"] = (100., 10., 30.)[i % 3] + 2 * j
+            val["peak_reserved_MiB"] = 64 if i == 2 and j else 16
+            epoch["total_J"] = tr["energy_J"] + val["energy_J"]
+    cfg = dict(expected_steps=8, expected_validations=2)
+    plan = plan_training_energy(rows, **cfg)
+    saved, graph = (plan["candidates"][name] for name in ("saved", "graph_sgd"))
+    assert saved["range_J"] == [122., 222.]
+    assert saved["energy_J"] == 222. and graph["energy_J"] == 230.
+    assert saved["maxima"]["validation_mib"] == saved["peak_mib"] == 64
+    assert graph["active_seconds"] == 2 * 3 + 2 + 2 * 4
+    assert plan_training_energy(rows, **cfg, validation_budget_mib=32)["chosen"] == "graph_sgd"
+    for limit in (dict(energy_budget_j=221), dict(active_budget_s=15.9),
+                  dict(wall_budget_s=24), dict(validation_budget_mib=15)):
+        with pytest.raises(ValueError, match="no measured"):
+            plan_training_energy(rows, **cfg, **limit)
+
+
+def test_pareto_and_overlap_only_for_feasible_candidates():
+    rows = _runs(("saved", "replay", "graph_sgd"))
+    for report in rows[3:6]:
+        tr = report["results"]["replay"][0]["train"]
+        tr["active_seconds"] = 3.9
+    rows[3]["results"]["replay"][0]["train"]["energy_J"] = 20.
+    rows[3]["results"]["replay"][0]["total_J"] = 21.
+    p = plan_training_energy(rows, expected_steps=4)
+    assert p["chosen"] == "replay"
+    assert p["energy_overlap"] == ["saved"]
+    assert p["pareto"] == ["replay"]
+    p = plan_training_energy(rows, expected_steps=4, train_budget_mib=9)
+    assert p["energy_overlap"] == []
+    assert p["pareto"] == ["replay"]
+    p = plan_training_energy(rows, expected_steps=40)
+    assert p["pareto"] == ["replay", "graph_sgd"]
+
+
+@pytest.mark.parametrize("n,budget", [(True, None), (1.5, None), (-1, None), (0, 12),
+                                       (1, float("inf")), (1, -2), (1, False)])
+def test_invalid_validation_projection(n, budget):
+    with pytest.raises(ValueError):
+        plan_training_energy(_runs(), expected_steps=8, expected_validations=n,
+                             validation_budget_mib=budget)

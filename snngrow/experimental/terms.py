@@ -57,6 +57,26 @@ def _projection_terms(terms):
     return result
 
 
+def _extend_projection(previous, terms):
+    """Join the new residual edge to the existing sum without touching its bits.
+
+    For (a,b) -> (a,b,c), the next projection contributes g to all
+    three terms. Only a and b also receive the current block's dX. Add
+    g + dX once, then distribute through the previous edge. A projection
+    resets the prefix. Never group a repeated edge or a partial prefix.
+    """
+    if (not isinstance(previous, _ProjectionTerms) or len(terms) != len(previous) + 1
+            or not all(t is p for t, p in zip(terms, previous))):
+        return _projection_terms(terms)
+    tail = terms[-1]._carrier
+    if (len(terms) > 8 or not terms[-1].requires_grad or tail.dtype != torch.float32
+            or any(t._carrier is tail for t in previous)):
+        return terms
+    result = _ProjectionTerms(terms)
+    result.gradient = _ProjectionGradient.apply(previous.gradient, tail)
+    return result
+
+
 class _Terms(torch.autograd.Function):
     @staticmethod
     def forward(ctx, weight, physical, logical, geometry, mode, *edges):

@@ -195,15 +195,18 @@ __device__ __forceinline__ float fold(float* sums, int lane) {
     }
 }
 
-// For aligned 32x32 pairs keep both binary count planes in registers.
+// For aligned 32x32 ADD keep both binary count planes in registers.
 // A low bit gates dy and a carry gates dy + dy, exactly as in training_tile.
 // Move the plane loop outside the tap loops, keeping the low plane first
 // and ascending pixel order within each tap. The reduction tree is unchanged.
-template <int I, int O>
+template <int I, int O, int Streams, int S>
 __device__ __forceinline__ void pair_windows(
     const Sources& src, const Pixels (&g)[O], float (&sum)[I * O * 9],
     int n, int ci, int ic, int y, int x) {
+    static_assert(Streams == 2 || Streams == 3);
+    static_assert(S == 1 || S == 2);
     constexpr int taps = 9;
+    constexpr unsigned window = (1u << (3 * S + 3)) - 1u;
     unsigned bits[2][I][3];
     unsigned live[2]{};
     #pragma unroll
@@ -216,9 +219,14 @@ __device__ __forceinline__ void pair_windows(
             const int idx = (n * ci + ic + i) * 32 + (row & 31);
             const unsigned a = reinterpret_cast<const uint32_t*>(src.ptr[0])[idx];
             const unsigned b = reinterpret_cast<const uint32_t*>(src.ptr[1])[idx];
+            const unsigned c = Streams == 3
+                ? reinterpret_cast<const uint32_t*>(src.ptr[2])[idx] : 0u;
+            // XOR and majority reduce to XOR and AND for two inputs.
+            unsigned m[2];
+            m[0] = add3(a, b, c, m[1]);
             #pragma unroll
             for (int l = 0; l < 2; ++l) {
-                const unsigned line = l ? (a & b) : (a ^ b);
+                const unsigned line = m[l];
                 bits[l][i][r] = unsigned(row) < 32 ? __funnelshift_r(line << 1, line >> 31, x) : 0;
                 live[l] |= bits[l][i][r];
             }
@@ -226,9 +234,9 @@ __device__ __forceinline__ void pair_windows(
     }
     #pragma unroll
     for (int l = 0; l < 2; ++l) {
-        // Four adjacent dy values and three horizontal taps need six
-        // bits. One test skips this entire plane over every filter tap.
-        if (!(live[l] & 0x3fu)) continue;
+        // Four dy pixels cover six input bits at stride one, nine at
+        // stride two. One test skips the plane across all filter taps.
+        if (!(live[l] & window)) continue;
         #pragma unroll
         for (int i = 0; i < I; ++i) {
             #pragma unroll
@@ -237,7 +245,7 @@ __device__ __forceinline__ void pair_windows(
                 for (int j = 0; j < 4; ++j) {
                     #pragma unroll
                     for (int s = 0; s < 3; ++s) {
-                        if (bits[l][i][r] & (1u << (j + s))) {
+                        if (bits[l][i][r] & (1u << (j * S + s))) {
                             #pragma unroll
                             for (int o = 0; o < O; ++o)
                                 sum[(o * I + i) * taps + r * 3 + s] +=
@@ -278,10 +286,12 @@ __device__ __forceinline__ void store_tile(float (&sum)[I * O * taps], float* ou
 // Isolate the 32x32 specialization. Passing the accumulator array to
 // pair_windows inside the general template can force other shapes to use
 // 144 bytes of local storage per thread with CUDA 11.7.
-template <int I, int O>
-__global__ void pair_tile(Sources src, const Pixels* __restrict__ grad,
-                          float* __restrict__ out, Conv p) {
-    constexpr int vectors = 32 * 32 / 4, taps = 9;
+// Seven 128-thread CTAs target up to 72 registers per lane on SM86.
+// Recheck local memory with tools/check_dw_resources.py when retuning.
+template <int I, int O, int Streams, int S>
+__global__ void __launch_bounds__(128, 7) pair_tile(
+    Sources src, const Pixels* __restrict__ grad, float* __restrict__ out, Conv p) {
+    constexpr int ow = 32 / S, vectors = ow * ow / 4, taps = 9;
     const int ic = blockIdx.x * I, oc = blockIdx.y * O;
     const int tid = threadIdx.x;
     float sum[I * O * taps] = {};
@@ -290,7 +300,8 @@ __global__ void pair_tile(Sources src, const Pixels* __restrict__ grad,
         Pixels g[O];
         #pragma unroll
         for (int o = 0; o < O; ++o) g[o] = grad[(n * p.co + oc + o) * vectors + pos];
-        pair_windows<I, O>(src, g, sum, n, p.ci, ic, pos / 8, (pos % 8) * 4);
+        pair_windows<I, O, Streams, S>(
+            src, g, sum, n, p.ci, ic, (pos * 4 / ow) * S, (pos * 4 % ow) * S);
     }
     store_tile<I, O, taps>(sum, out, p, ic, oc, tid);
 }
@@ -368,12 +379,13 @@ void launch_training(Sources src, const float* grad, float* out, Conv p, cudaStr
     constexpr int outputs = K == 1 ? 4 : 4 / inputs;
     const dim3 grid(p.ci / inputs, p.co / outputs);
     const auto* dy = reinterpret_cast<const Pixels*>(grad);
-    if (src.terms == 2) {
-        if constexpr (W == 32 && K == 3 && S == 1) {
-            pair_tile<inputs, outputs><<<grid, 128, 0, stream>>>(src, dy, out, p);
-        } else {
-            training_tile<W, K, S, inputs, outputs, 2><<<grid, 128, 0, stream>>>(src, dy, out, p);
-        }
+    if constexpr (W == 32 && K == 3) {
+        if (src.terms == 2)
+            pair_tile<inputs, outputs, 2, S><<<grid, 128, 0, stream>>>(src, dy, out, p);
+        else
+            pair_tile<inputs, outputs, 3, S><<<grid, 128, 0, stream>>>(src, dy, out, p);
+    } else if (src.terms == 2) {
+        training_tile<W, K, S, inputs, outputs, 2><<<grid, 128, 0, stream>>>(src, dy, out, p);
     } else {
         training_tile<W, K, S, inputs, outputs, 3><<<grid, 128, 0, stream>>>(src, dy, out, p);
     }

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="568" viewBox="0 0 1160 568" role="img" aria-labelledby="title desc">
+<title id="title">Budget for validation and graph setup</title><desc id="desc">48 updates + one validation window   /   Three launches per policy   /   Median energy and maximum reserved memory</desc>
+<g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif">
+<rect x="0" y="0" width="1160" height="568" fill="#f3f7fa" rx="18"/>
+<text x="32" y="44" font-size="28" fill="#16344b" font-weight="700" text-anchor="start">Budget for validation and graph setup</text>
+<text x="32" y="75" font-size="18" fill="#506982" font-weight="500" text-anchor="start">48 updates + one validation window   /   Three launches per policy   /   Median energy and maximum reserved memory</text>
+<rect x="22" y="96" width="1116" height="192" fill="#fff" rx="14"/>
+<text x="44" y="131" font-size="20" fill="#16344b" font-weight="700" text-anchor="start">CIFAR-10</text>
+<text x="233" y="131" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Incl. validation  ·  J</text>
+<text x="611" y="131" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Active s</text>
+<text x="802" y="131" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Validation MiB</text>
+<text x="1066" y="131" font-size="17" fill="#506982" font-weight="650" text-anchor="end">Peak MiB</text>
+<rect x="43" y="146" width="1060" height="1" fill="#dae4ed" rx="0"/>
+<text x="44" y="181" font-size="18" fill="#007966" font-weight="700" text-anchor="start">Saved</text>
+<rect x="233" y="165" width="236.8" height="18" fill="#007966" rx="4"/>
+<text x="553" y="181" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1780</text>
+<text x="684" y="181" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">3.02</text>
+<text x="881" y="181" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1928</text>
+<text x="1066" y="181" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1928</text>
+<text x="44" y="222" font-size="18" fill="#2161ad" font-weight="700" text-anchor="start">Replay</text>
+<rect x="233" y="206" width="251.9" height="18" fill="#2161ad" rx="4"/>
+<text x="553" y="222" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1894</text>
+<text x="684" y="222" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">3.97</text>
+<text x="881" y="222" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">870</text>
+<text x="1066" y="222" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">870</text>
+<text x="44" y="263" font-size="18" fill="#896022" font-weight="700" text-anchor="start">Graph + SGD</text>
+<rect x="233" y="247" width="252.3" height="18" fill="#896022" rx="4"/>
+<text x="553" y="263" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1897</text>
+<text x="684" y="263" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">3.57</text>
+<text x="881" y="263" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1346</text>
+<text x="1066" y="263" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">3208</text>
+<rect x="22" y="305" width="1116" height="192" fill="#fff" rx="14"/>
+<text x="44" y="340" font-size="20" fill="#16344b" font-weight="700" text-anchor="start">CIFAR-100</text>
+<text x="233" y="340" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Incl. validation  ·  J</text>
+<text x="611" y="340" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Active s</text>
+<text x="802" y="340" font-size="17" fill="#506982" font-weight="650" text-anchor="start">Validation MiB</text>
+<text x="1066" y="340" font-size="17" fill="#506982" font-weight="650" text-anchor="end">Peak MiB</text>
+<rect x="43" y="355" width="1060" height="1" fill="#dae4ed" rx="0"/>
+<text x="44" y="390" font-size="18" fill="#007966" font-weight="700" text-anchor="start">Saved</text>
+<rect x="233" y="374" width="114.5" height="18" fill="#007966" rx="4"/>
+<text x="553" y="390" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">861</text>
+<text x="684" y="390" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1.66</text>
+<text x="881" y="390" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1224</text>
+<text x="1066" y="390" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1224</text>
+<text x="44" y="431" font-size="18" fill="#2161ad" font-weight="700" text-anchor="start">Replay</text>
+<rect x="233" y="415" width="118.1" height="18" fill="#2161ad" rx="4"/>
+<text x="553" y="431" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">888</text>
+<text x="684" y="431" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1.93</text>
+<text x="881" y="431" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">548</text>
+<text x="1066" y="431" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">548</text>
+<text x="44" y="472" font-size="18" fill="#896022" font-weight="700" text-anchor="start">Graph + SGD</text>
+<rect x="233" y="456" width="126.4" height="18" fill="#896022" rx="4"/>
+<text x="553" y="472" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">951</text>
+<text x="684" y="472" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1.89</text>
+<text x="881" y="472" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">832</text>
+<text x="1066" y="472" font-size="19" fill="#16344b" font-weight="630" text-anchor="end">1958</text>
+<text x="35" y="549" font-size="17" fill="#506982" font-weight="500" text-anchor="start">Validation covers eight batches (512 or 256 images). The peak includes setup, training and validation.</text>
+</g>
+</svg>

@@ -31,6 +31,10 @@ def main(argv=None):
     parser.add_argument("--expected-steps", type=int, required=True)
     parser.add_argument("--match", action="append", default=[], metavar="FIELD=VALUE",
                         help="exact report field, repeat to narrow e.g. --match batch=64")
+    parser.add_argument("--expected-validations", type=int, default=0,
+                        help="repetitions of the measured validation window, possibly partial")
+    parser.add_argument("--validation-budget-mib", type=float,
+                        help="maximum reserved MiB during requested validation windows")
     parser.add_argument("--max-slowdown", type=float, default=.03)
     parser.add_argument("--train-budget-mib", type=float)
     parser.add_argument("--setup-budget-mib", type=float)
@@ -46,6 +50,8 @@ def main(argv=None):
         choice = plan_training_energy(reports, expected_steps=opts.expected_steps,
                                       workload=_match(opts.match, reports),
                                       max_slowdown=opts.max_slowdown,
+                                      expected_validations=opts.expected_validations,
+                                      validation_budget_mib=opts.validation_budget_mib,
                                       train_budget_mib=opts.train_budget_mib,
                                       setup_budget_mib=opts.setup_budget_mib,
                                       energy_budget_j=opts.energy_budget_j,

@@ -10,6 +10,13 @@ checkpoint is read as metadata because epoch lines omit the AMP setting.
 Only newline-terminated epochs count. A one-epoch checkpoint lead is
 reported separately, never invented as a logged epoch or repaired here.
 All deltas are BF16 minus FP16, accuracy differences in percentage points.
+For each complete pair, convergence uses the same seed and epoch. The shared
+best epoch maximizes mean validation top-1 (first tie), independently of the
+two validation-selected test checkpoints. Tail SD measures epoch variation
+within a run. Group SD measures variation across paired seeds. Train/eval
+modes and augmentation differ, so the train-validation gap is descriptive.
+Absolute gaps are computed before averaging. Small means do not prove
+equivalence, especially with few seeds and one shared validation split.
 This validates recorded evidence, not unlogged initialization or tensor values.
 """
 import argparse
@@ -206,6 +213,26 @@ def _stats(rows):
     return result
 
 
+def _convergence(fp16, bf16):
+    """Summarize 100 matched validation epochs without reading test scores."""
+    peak = max(range(EPOCHS), key=lambda i: fp16[i]["val_top1"] + bf16[i]["val_top1"])
+    gaps = [abs(b["val_top1"] - f["val_top1"]) for f, b in zip(fp16, bf16)]
+    result = dict(shared_best_epoch=peak + 1, mean_abs_val_gap=mean(gaps),
+                  first10_abs_val_gap=mean(gaps[:10]), last10_abs_val_gap=mean(gaps[-10:]),
+                  mean_abs_val_loss_gap=mean(abs(b["val_loss"] - f["val_loss"])
+                                             for f, b in zip(fp16, bf16)))
+    for amp, history in zip(AMPS, (fp16, bf16)):
+        tail = [row["val_top1"] for row in history[-10:]]
+        previous = [row["val_top1"] for row in history[-20:-10]]
+        result[f"{amp}_shared_best_val_top1"] = history[peak]["val_top1"]
+        result[f"{amp}_last10_val_top1"] = mean(tail)
+        result[f"{amp}_last10_val_sd"] = stdev(tail)
+        result[f"{amp}_last10_minus_previous10"] = mean(tail) - mean(previous)
+        result[f"{amp}_last10_train_val_gap"] = mean(
+            row["train_top1"] - row["val_top1"] for row in history[-10:])
+    return result
+
+
 def _group(root, dataset, model, seeds, validation_seed, curves):
     pairs, finished, tested, trajectories = [], [], [], []
     reference, scales = None, {}
@@ -233,9 +260,12 @@ def _group(root, dataset, model, seeds, validation_seed, curves):
         if epoch:
             pair["matched_delta"] = _delta(*(h[epoch - 1] for h in histories))
         if epoch == EPOCHS:
+            pair["convergence"] = _convergence(*histories)
             finished.append([h[-1] for h in histories])
             if all("test" in pair[a] for a in AMPS):
-                tested.append([pair[a]["test"] for a in AMPS])
+                tests = [pair[a]["test"] for a in AMPS]
+                pair["test_delta"] = _delta(*tests)
+                tested.append(tests)
         if curves:
             trajectories.append(list(zip(*histories)))
         pairs.append(pair)
@@ -249,9 +279,22 @@ def _group(root, dataset, model, seeds, validation_seed, curves):
 
     group = dict(model=model, config=reference, pairs=pairs,
                  final=aggregate(finished), best_checkpoint_test=aggregate(tested))
+    convergence = [p["convergence"] for p in pairs if "convergence" in p]
+    group["convergence"] = dict(n=len(convergence))
+    if convergence:
+        group["convergence"].update(_stats(convergence))
+    deltas = [p["test_delta"]["top1"] for p in pairs if "test_delta" in p]
+    group["test_consistency"] = dict(n=len(deltas))
+    if deltas:
+        group["test_consistency"].update(
+            mean_abs_top1_gap=mean(map(abs, deltas)), max_abs_top1_gap=max(map(abs, deltas)),
+            bf16_higher=sum(d > 0 for d in deltas), fp16_higher=sum(d < 0 for d in deltas),
+            tied=sum(d == 0 for d in deltas))
     if curves:
         # Restrict to common epochs. Changing seed counts can distort a learning curve.
-        group["curve"] = [dict(epoch=i, **aggregate(values))
+        group["curve"] = [dict(epoch=i, **aggregate(values),
+                               mean_abs_val_gap=mean(abs(b["val_top1"] - f["val_top1"])
+                                                     for f, b in values))
                           for i, values in enumerate(zip(*trajectories), 1)]
     return group
 

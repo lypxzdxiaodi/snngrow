@@ -72,3 +72,50 @@ def test_projection_pair(dtype, replay, different):
         new = run(model)
     for a, b in zip(old, new):
         assert a is not None and torch.equal(a, b)
+
+
+def test_chain_excludes_observable_stages():
+    from snngrow.experimental.resnet import PackedResNet, _can_chain
+    net = PackedResNet(layers=(2,), widths=(4,), sew="ADD", small_stem=True)
+    stages = [net.layer1]
+    assert _can_chain(stages)
+    for module in (net.layer1, net.layer1[0], net.layer1[1].first):
+        with module.register_forward_pre_hook(lambda *args: None):
+            assert not _can_chain(stages)
+    net.layer1[1].first.add_backend = "separate"
+    assert not _can_chain(stages)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or cuda_extension() is None,
+                    reason="requires CUDA extension")
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("bn,replay", [("torch", False), ("stats", True), ("fused", True)])
+@pytest.mark.parametrize("depth,size", [(2, 8), (4, 9)])
+def test_nested_add_full_backward(dtype, bn, replay, depth, size):
+    from snngrow.experimental.resnet import PackedResNet, _extend_projection
+    if dtype is torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        pytest.skip("BF16 unavailable")
+    torch.manual_seed(923)
+    net = PackedResNet(layers=(depth, 2), widths=(8, 16), in_channels=4,
+                       num_classes=7, small_stem=True, sew="ADD", neuron="plif",
+                       backend="cuda", device="cuda", memory_efficient=replay,
+                       add_backend="ordered", bn_mode=bn)
+    prior = copy.deepcopy(net)
+    data = torch.randn(3, 2, 4, size, size, device="cuda")
+
+    def run(model):
+        x = data.detach().requires_grad_()
+        with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
+            y = model(packed_sigmoid(x), return_sequence=True)
+        y.float().square().sum().backward()
+        return [y, x.grad, *[p.grad for p in model.parameters()], *model.buffers()]
+
+    with torch.backends.cudnn.flags(deterministic=True), patch.object(
+            PackedSpikes, "unpack", side_effect=AssertionError("dense spikes")):
+        with patch("snngrow.experimental.resnet._can_chain", return_value=False):
+            expected = run(prior)
+        with patch("snngrow.experimental.resnet._extend_projection", wraps=_extend_projection) as join:
+            actual = run(net)
+            assert join.call_count == depth + 2
+    for a, b in zip(actual, expected):
+        assert a is not None and torch.equal(a, b)

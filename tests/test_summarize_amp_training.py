@@ -144,3 +144,49 @@ def test_learning_curve_uses_only_common_epochs_and_seeds(tmp_path):
     assert group["final"] == dict(n=0)
     assert [r["epoch"] for r in group["curve"]] == [1, 2]
     assert group["curve"][1]["bf16_minus_fp16"]["val_top1"] == dict(mean=1., stdev=0.)
+    assert group["convergence"] == group["test_consistency"] == dict(n=0)
+    assert "convergence" not in group["pairs"][0]
+
+
+def test_opposite_deltas_do_not_cancel_absolute_gaps(tmp_path):
+    for seed, delta in zip((2026, 2027, 2028), (-1., 1., 0.)):
+        _make(tmp_path, "fp16", seed, score=79., test=True)
+        _make(tmp_path, "bf16", seed, score=79. + delta, test=True)
+    group = summarize(tmp_path, datasets=("cifar10",), curves=True)["datasets"]["cifar10"]
+    assert group["best_checkpoint_test"]["bf16_minus_fp16"]["top1"]["mean"] == 0.
+    assert group["test_consistency"] == dict(n=3, mean_abs_top1_gap=2/3, max_abs_top1_gap=1.,
+                                              bf16_higher=1, fp16_higher=1, tied=1)
+    assert [p["test_delta"]["top1"] for p in group["pairs"]] == [-1., 1., 0.]
+    assert group["convergence"]["mean_abs_val_gap"]["mean"] == 2/3
+    assert group["curve"][0]["mean_abs_val_gap"] == 2/3
+    assert group["convergence"]["shared_best_epoch"] == dict(mean=1., stdev=0.)
+
+
+def test_shared_peak_tail_and_selection_are_separate(tmp_path):
+    # Independent peaks at 1 and 2, shared maximum at 3 and 4. No test yet.
+    for amp, start in (("fp16", [80., 72.]), ("bf16", [72., 80.])):
+        path = _make(tmp_path, amp) / "metrics.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        scores = start + [79., 79.] + [75.] * 86 + ([76., 78.] * 5 if amp == "bf16" else [76.] * 10)
+        for row, score in zip(rows, scores):
+            row["eval"]["top1"] = score
+            if row["epoch"] == 1:
+                row["best_top1"] = score
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    group = summarize(tmp_path, datasets=("cifar10",), seeds=(2026,))["datasets"]["cifar10"]
+    assert group["test_consistency"] == {"n": 0}
+    pair = group["pairs"][0]
+    assert "test_delta" not in pair
+    assert (pair["fp16"]["best_epoch"], pair["bf16"]["best_epoch"]) == (1, 2)
+    assert pair["matched_delta"]["val_top1"] == 2.
+    summary = pair["convergence"]
+    assert group["convergence"]["n"] == 1
+    assert group["convergence"]["bf16_last10_val_sd"]["stdev"] is None
+    assert summary["shared_best_epoch"] == 3
+    assert summary["fp16_shared_best_val_top1"] == summary["bf16_shared_best_val_top1"] == 79.
+    assert summary["first10_abs_val_gap"] == 1.6
+    assert summary["last10_abs_val_gap"] == 1.
+    assert summary["mean_abs_val_gap"] == .26
+    assert summary["bf16_last10_val_sd"] == pytest.approx(math.sqrt(10 / 9))
+    assert summary["bf16_last10_minus_previous10"] == 2.
+    assert summary["bf16_last10_train_val_gap"] == 3.

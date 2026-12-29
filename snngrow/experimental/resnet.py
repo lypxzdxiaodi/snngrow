@@ -13,7 +13,7 @@ from .packed import PackedSpikes
 from .pool import PackedMaxPool2d
 from .reduce import PackedGlobalAvgPool2d, _readout
 from .temporal import packed_temporal
-from .terms import _projection_terms, sum_current
+from .terms import _extend_projection, _projection_terms, sum_current
 from .schedule import (apply_schedule, calibrate, clear_schedule, restore_schedule,
                        validate_options)
 
@@ -178,6 +178,27 @@ class PackedBasicBlock(nn.Module):
         return packed_residual(identity, out, self.sew, backend=self.backend)
 
 
+def _can_chain(stages):
+    # Only inline the stock Sequential loop when its private tuple subclass
+    # cannot be observed or replaced by user code. Standalone blocks and
+    # stages retain their per-term API.
+    modules = []
+    for layer in stages:
+        if type(layer) is not nn.Sequential:
+            return False
+        modules.append(layer)
+        for block in layer:
+            if type(block) is not PackedBasicBlock or block.sew != "ADD" or block.backend == "reference":
+                return False
+            modules.append(block)
+            for branch in (block.first, block.downsample):
+                if branch is not None:
+                    if type(branch) is not _SumInput or branch.add_backend == "separate":
+                        return False
+                    modules.append(branch)
+    return _plain_projection(*modules)
+
+
 class PackedResNet(nn.Module):
     """Classify packed or bool sequences shaped [T,N,C,H,W].
 
@@ -283,8 +304,16 @@ class PackedResNet(nn.Module):
             apply_schedule(self, x)
         x, _ = self.stem(x)
         x = self.maxpool(x)
-        for stage in range(1, len(self.layers) + 1):
-            x = getattr(self, f"layer{stage}")(x)
+        stages = [getattr(self, f"layer{i}") for i in range(1, len(self.layers) + 1)]
+        if (self.sew == "ADD" and torch.is_grad_enabled() and x._data.is_cuda
+                and not (hasattr(torch, "compiler") and torch.compiler.is_compiling())
+                and _can_chain(stages)):
+            for layer in stages:
+                for block in layer:
+                    x = _extend_projection(x, block(x))
+        else:
+            for layer in stages:
+                x = layer(x)
         terms = x if isinstance(x, tuple) else (x,)
         pooled = _readout(terms, self.avgpool)
         logits = self.fc(pooled.to(self.fc.weight.dtype))
